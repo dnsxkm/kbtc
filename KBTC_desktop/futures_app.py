@@ -5,21 +5,11 @@ import tkinter as tk
 from decimal import Decimal as D
 from statistics import mean
 from tkinter import ttk, messagebox
-from uuid import uuid4
 
 from quant_floor.binance import BinanceClient
-from quant_floor.notify import Notifier
 
 SYMBOL = "BTCUSDT"
 LEVELS = ("Lv.1  50일 추세",)
-
-
-def direction(closes, level, current):
-    """Lv.1: last confirmed daily close vs 50-day average."""
-    if len(closes) < 60:
-        raise ValueError("확정 일봉 60개 필요")
-    fast, slow = closes[-1], mean(closes[-50:])
-    return 1 if fast > slow else -1 if fast < slow else current
 
 
 class Exchange(BinanceClient):
@@ -52,17 +42,6 @@ class Exchange(BinanceClient):
         rows = self.get("v3/balance", private=True)
         return next((D(b["availableBalance"]) for b in rows if b["asset"] == "USDT"), D(0))
 
-    def order(self, delta, closing):
-        data = self._request("POST", "/fapi/v1/order", {
-            "symbol": SYMBOL, "side": "BUY" if delta > 0 else "SELL",
-            "type": "MARKET", "quantity": format(abs(delta), "f"),
-            "reduceOnly": "true" if closing else "false",
-            "newClientOrderId": "qfloor-" + uuid4().hex[:26], "newOrderRespType": "RESULT",
-        }, signed=True)
-        if data["status"] != "FILLED" or D(data["executedQty"]) != abs(delta):
-            raise ValueError("주문 상태를 바이낸스에서 확인하세요.")
-        return data
-
 
 class Desk:
     def __init__(self, root):
@@ -70,7 +49,16 @@ class Desk:
         root.title("KBTC")
         root.configure(bg="#0e202d")
         root.geometry("810x650")
-        self.client = None
+        from quant_floor.server import Server
+        self.server = Server()
+        self.public = Exchange(True, "", "")  # 공개 시세만 (주문 없음)
+        self.linked = False
+        self.refresh_busy = False
+        self.stats_at = 0
+        self.seen = set()
+        self.events_ready = False
+        self.syncing = False
+        self.server_bubble = None
         self.running = False
         self.expected = D(0)
         self.last_day = None
@@ -82,11 +70,9 @@ class Desk:
         self.closes = None
         self.closes_at = 0
         self.last_close_time = None
-        self.entry_bubble = None
         self.ndx, self.ndx_at, self.ndx_busy = None, 0, False
         self.eth_1h, self.majors = [], []
         self.toggle_api = lambda show=None: None
-        self.notifier = Notifier(os.getenv("TELEGRAM_BOT_TOKEN",""), os.getenv("TELEGRAM_CHAT_ID",""))
         self.mode = tk.StringVar(value="Demo")
         self.level = tk.StringVar(value=LEVELS[0])
         self.persona = tk.StringVar(value="에겐")
@@ -94,9 +80,14 @@ class Desk:
         self.metrics = tk.StringVar(value="최근 24시간   —")
         from quant_floor.floor_view import build
         build(self, LEVELS)
-        self.persona.trace_add("write", lambda *_: self.closes and self.update_bubble(self.last_price, force=True))
+        self.persona.trace_add("write", lambda *_: (self.push_persona(), self.closes and self.update_bubble(self.last_price, force=True)))
+        self.select.configure(values=["Demo"])  # 서버는 Demo 계좌만 지원
+        self.amount.bind("<Return>", self.apply_weight)
         self.last_price = None
         self.market()
+        if self.server.logged_in:
+            self.state.set("저장된 로그인으로 서버에 연결 중…")
+            self.refresh()
 
     def fetch_ndx(self):
         """나스닥 종합지수(^IXIC)를 별도 스레드에서 받아온다 (Yahoo Finance 공개 차트)."""
@@ -123,7 +114,7 @@ class Desk:
         self.market_job=None
         try:
             from quant_floor.floor_view import show_price
-            c=self.client or Exchange(self.mode.get()=="Demo","","")
+            c=self.public
             t=c.get("v1/ticker/24hr",{"symbol":SYMBOL})
             eth=c.get("v1/ticker/24hr",{"symbol":"ETHUSDT"})
             prem=c.get("v1/premiumIndex",{"symbol":SYMBOL})
@@ -180,28 +171,15 @@ class Desk:
         teto=self.persona.get()=="테토"
         if not self.running or self.floor.signals[0]=="대기":
             self.floor.signals=[name[sig]]
-        fresh=bool(self.entry_bubble) and time.time()-self.entry_bubble[0]<1800
-        if fresh:
-            e=self.entry_bubble[1]
-            side=name[e["target"]]; up=e["target"]>0
-            kind="long" if up else "short"
-            size_line=f"{e['weight']}% × {e['lev']}배 = {e['notional']:,.0f} USDT ({e['size']} BTC)"
-            if teto:
-                title=f"{side} 진입. 간다."
-                lines=[f"{e['date']} 종가 {e['last']:,.0f}, 50일선 대비 {e['gap']:+.1f}%",
-                       f"{'상승' if up else '하락'} 추세 확정. 망설임 없다" + (" (기존 포지션 정리 완료)" if e["flipped"] else ""),
-                       size_line+" 박았다"]
-            else:
-                title=f"{side} 들어갔어요! ♪"
-                lines=[f"{e['date']} 종가 {e['last']:,.0f}가 50일선보다 {abs(e['gap']):.1f}% {'위' if up else '아래'}예요",
-                       f"{'올라가는' if up else '내려가는'} 추세라고 판단했어요" + (" (기존 건 정리했어요)" if e["flipped"] else ""),
-                       size_line]
+        sb=self.server_bubble  # 서버가 방금 진입했으면(30분) 서버 브리핑 문구 그대로
+        if sb:
+            kind,title,lines=sb["kind"],sb["title"],sb.get("lines",[])
         else:
             kind="wait"
             hold=int(self.expected>0)-int(self.expected<0)
             left=max(0,(self.last_close_time+86400000-time.time()*1000)/1000)
             when=f"{int(left//3600)}시간 {int(left%3600//60)}분"
-            state=("noacct" if not self.client else "off" if not self.running else "hold" if hold==sig else "wait9")
+            state=("noacct" if not self.linked else "off" if not self.running else "hold" if hold==sig else "wait9")
             contra=(price>sma)!=(sig>0)
             if teto:
                 title,why={"noacct":("계좌 연결해. 바로.","키 없으면 아무것도 못 한다"),
@@ -232,24 +210,115 @@ class Desk:
         self.log.see("end")
         self.log.configure(state="disabled")
 
+    # ───────── 서버 연동 (폰 앱과 같은 계정 · 같은 상태) ─────────
     def refresh(self):
-        """5초마다 포지션 카드와 전체 계좌를 갱신한다."""
+        """5초마다 서버 상태를 받아 포지션·계좌·설정·시작/중지·활동 기록을 폰 앱과 맞춘다."""
         if self.refresh_job is not None:
             self.root.after_cancel(self.refresh_job)
         self.refresh_job=None
-        if not self.client:
+        if not self.server.logged_in:
             return
-        try:
-            from quant_floor.floor_view import show_account
-            pos,account=self.client.snapshot()
-            show_account(self,pos,account)
-            self.refresh_err=None
-        except Exception as e:
-            msg=f"계좌 조회 실패 · {e}"
+        import threading
+        if not self.refresh_busy:
+            self.refresh_busy=True
+            def work():
+                try:
+                    st=self.server.state(); err=None
+                    if time.time()-self.stats_at>60:
+                        self.stats_at=time.time()
+                        try:
+                            st["_orders"]=self.server._call("GET","/api/history?kind=orders")["data"]
+                            st["_positions"]=self.server._call("GET","/api/history?kind=positions")["data"]
+                        except Exception:
+                            pass
+                except Exception as e:
+                    st,err=None,e
+                self.root.after(0,lambda: self.apply_state(st,err))
+            threading.Thread(target=work,daemon=True).start()
+        self.refresh_job=self.root.after(5000,self.refresh)
+
+    def apply_state(self,st,err=None):
+        from quant_floor.server import LoginRequired
+        self.refresh_busy=False
+        if err is not None:
+            if isinstance(err,LoginRequired):
+                self.linked=False
+                self.state.set("서버 로그인 필요 · API 키로 다시 연결하세요")
+                self.toggle_api(True)
+            msg=f"서버 조회 실패 · {err}"
             if msg!=self.refresh_err:
                 self.note(msg)
             self.refresh_err=msg
-        self.refresh_job=self.root.after(5000,self.refresh)
+            return
+        self.refresh_err=None
+        if not self.linked:
+            self.note(f"서버 연결됨 · {st.get('exchange_name','Binance')} Demo · 키 {st.get('key_hint','')} · 폰 앱과 같은 계정")
+            self.root.after(1500,lambda: self.toggle_api(False))
+        self.linked=True
+        from quant_floor.floor_view import show_account
+        pos,acct=st.get("pos"),st.get("acct")
+        if pos and acct:
+            show_account(self,{"positionAmt":str(pos["amt"]),"leverage":str(pos["lev"]),
+                               "marginType":pos["mode"].lower(),"entryPrice":str(pos["entry"]),
+                               "markPrice":str(pos["mark"]),"unRealizedProfit":str(pos["upnl"]),
+                               "liquidationPrice":str(pos["liq"]),"notional":str(pos["notional"])},
+                          {"totalMarginBalance":str(acct["equity"]),"totalWalletBalance":str(acct["wallet"]),
+                           "totalUnrealizedProfit":str(acct["upnl"]),"availableBalance":str(acct["avail"]),
+                           "totalInitialMargin":str(acct["used"]),"totalMaintMargin":str(acct["maint"])})
+            self.expected=D(str(pos["amt"]))
+        elif st.get("acct_err"):
+            self.note(f"계좌 조회 실패(서버) · {st['acct_err']}")
+        # 설정 동기화 (입력 중인 칸은 건드리지 않는다)
+        cfg=st.get("settings") or {}
+        focus=self.root.focus_get()
+        def put(entry,val):
+            if focus is entry:
+                return
+            prev=entry.cget("state"); entry.configure(state="normal")
+            entry.delete(0,"end"); entry.insert(0,val); entry.configure(state=prev)
+        if "weight" in cfg:
+            put(self.amount,f"{cfg['weight']:g}")
+            try: self.weight_slider.from_entry()
+            except Exception: pass
+        if "leverage" in cfg:
+            put(self.lev_entry,str(cfg["leverage"]))
+        if cfg.get("persona") and cfg["persona"]!=self.persona.get():
+            self.syncing=True; self.persona.set(cfg["persona"]); self.syncing=False
+        running=not st.get("paused")
+        if running!=self.running:
+            self.set_running(running)
+        # 활동 기록 (서버 = 폰·텔레그램·자동매매 공용)
+        for when,text in reversed(st.get("events") or []):
+            if (when,text) not in self.seen:
+                self.seen.add((when,text))
+                if self.events_ready:
+                    self.note(f"[{when}] "+text.replace("\n"," · "))
+                    if "체결" in text or "진입" in text:
+                        self.root.bell()
+        if not self.events_ready:
+            for when,text in list(reversed(st.get("events") or []))[-5:]:
+                self.note(f"[{when}] "+text.replace("\n"," · "))
+            self.events_ready=True
+        b=st.get("briefing") or {}
+        self.server_bubble=b if b.get("kind") in ("long","short") and b.get("title") else None
+        if "_orders" in st:
+            self.stats(st)
+        sig={1:"롱",-1:"숏"}.get(b.get("signal"),"—")
+        hold=("롱" if self.expected>0 else "숏" if self.expected<0 else "포지션 없음")
+        self.state.set(f"서버 {'자동매매 중' if running else '중지'} · {LEVELS[0].split()[0]} · 신호 {sig} · {hold} {abs(self.expected)} BTC"
+                       f"   |   비중 {cfg.get('weight',0):g}% · {cfg.get('leverage','—')}x · 폰과 동기화")
+
+    def stats(self,st):
+        now=time.time()*1000
+        rows=[o for o in st.get("_orders") or [] if o.get("qty") and now-o.get("time",0)<=86400000 and o.get("status")=="FILLED"]
+        counts=[sum(1 for o in rows if o["side"]==s) for s in ("BUY","SELL")]
+        closed=[p for p in st.get("_positions") or [] if now-p.get("close",0)<=86400000]
+        pnl=sum(p["net"] for p in closed)
+        basis=sum(p["qty"]*p["entry"]/p["lev"] for p in closed if p.get("lev"))
+        roi=f"{100*pnl/basis:+.2f}%" if basis else "—"
+        for tile,value in zip(self.tiles[1:],(f"{counts[0]}  /  {counts[1]}",f"{pnl:+,.2f}",roi)):
+            tile.configure(text=value)
+        self.metrics.set(f"24h 매수 {counts[0]} · 매도 {counts[1]}   |   실현 {pnl:+.2f} USDT   |   {roi}")
 
     def read_leverage(self):
         text=self.lev_entry.get().strip().lower().rstrip("x")
@@ -257,168 +326,118 @@ class Desk:
             raise ValueError("배율은 1~15배까지만 가능해요.")
         return int(text)
 
+    def read_weight(self):
+        w=D(self.amount.get().strip().rstrip("%") or "0")
+        if not w.is_finite() or not 0<w<=100:
+            raise ValueError("비중은 0보다 크고 100 이하인 %로 입력하세요.")
+        return float(w)
+
+    def call(self,label,fn,ok=None):
+        """서버 호출을 백그라운드에서 하고 결과로 화면을 갱신한다."""
+        import threading
+        def work():
+            try:
+                st=fn(); err=None
+            except Exception as e:
+                st,err=None,e
+            def done():
+                if err is not None:
+                    self.note(f"{label} 실패 · {err}")
+                    if self.refresh_err is None and not self.server.logged_in:
+                        self.apply_state(None,err)
+                    return
+                if ok:
+                    self.note(ok)
+                self.apply_state(st)
+            self.root.after(0,done)
+        threading.Thread(target=work,daemon=True).start()
+
     def apply_leverage(self,event=None):
-        """배율 입력칸에서 Enter를 누르면 바로 바이낸스에 적용한다."""
+        """배율 입력칸에서 Enter → 서버에 저장하고 바이낸스에도 바로 적용 (폰에도 반영)."""
         try:
-            if not self.client:
+            if not self.linked:
                 raise ValueError("계좌를 먼저 연결하세요.")
-            if self.running:
-                raise ValueError("자동매매 중에는 배율을 바꿀 수 없습니다. 중지 후 변경하세요.")
-            lev=self.client.set_leverage(self.read_leverage())
-            self.note(f"배율 설정 완료 · BTCUSDT {lev}x")
-            self.refresh()
+            lev=self.read_leverage()
         except Exception as e:
-            self.note(f"배율 설정 실패 · {e}")
+            return self.note(f"배율 설정 실패 · {e}")
+        self.call("배율 설정",lambda: self.server.settings(leverage=lev),f"배율 설정 요청 · {lev}x")
+
+    def apply_weight(self,event=None):
+        try:
+            if not self.linked:
+                raise ValueError("계좌를 먼저 연결하세요.")
+            w=self.read_weight()
+        except Exception as e:
+            return self.note(f"비중 설정 실패 · {e}")
+        self.call("비중 설정",lambda: self.server.settings(weight=w),f"비중 설정 요청 · {w:g}%")
+
+    def push_persona(self):
+        if self.syncing or not self.linked:
+            return
+        p=self.persona.get()
+        self.call("말투 설정",lambda: self.server.settings(persona=p))
 
     def connect(self):
-        self.stop()
-        if self.refresh_job is not None:
-            self.root.after_cancel(self.refresh_job)
-            self.refresh_job=None
-        self.client=None
-        for tile in self.tiles:
-            tile.configure(text="—")
-        self.floor.signals=["대기"]*len(LEVELS)
-        self.floor.paint()
-        try:
-            c=Exchange(self.mode.get()=="Demo",self.key.get().strip(),self.secret.get().strip())
-            now=int(c.get("v1/time")["serverTime"])
-            c._time_offset=now-int(time.time()*1000)
-            account=c.get("v3/balance",private=True)
-            balance=next((b["availableBalance"] for b in account if b["asset"]=="USDT"),"0")
-            qty=c.position()
-            self.stats(c,now)
-            self.tiles[0].configure(text=f"{qty:f}")
-            self.client=c
-            self.environment=self.mode.get()
-            self.state.set(f"{self.environment} 연결됨   |   사용 가능 {D(balance):,.2f} USDT   |   {qty} BTC")
-            self.note(f"{self.environment} API 설정 완료 · 계좌 연결됨 · 사용 가능 {D(balance):,.2f} USDT · 포지션 {qty} BTC · 배율 {c.leverage()}x")
-            self.refresh()
-            self.root.after(1500,lambda: self.toggle_api(False))  # 연결되면 API 칸 자동 접기
-        except Exception as e:
-            self.state.set("연결 실패")
-            self.note(f"API 연결 실패 · {e}")
+        key,secret=self.key.get().strip(),self.secret.get().strip()
+        if not key or not secret:
+            if self.server.logged_in:
+                self.note("저장된 서버 로그인으로 다시 조회합니다.")
+                return self.refresh()
+            return self.note("API Key와 Secret Key를 넣어 주세요.")
+        self.state.set("서버에 연결 중…")
+        import threading
+        def work():
+            try:
+                st=self.server.connect(key,secret); err=None
+            except Exception as e:
+                st,err=None,e
+            def done():
+                if err is not None:
+                    self.state.set("연결 실패")
+                    return self.note(f"API 연결 실패 · {err}")
+                self.key.delete(0,"end"); self.secret.delete(0,"end")
+                self.apply_state(st)
+                self.stats_at=0
+                self.refresh()
+            self.root.after(0,done)
+        threading.Thread(target=work,daemon=True).start()
 
-    def stats(self,c,now):
-        rows=c.get("v1/userTrades",{"symbol":SYMBOL,"startTime":now-86400000,"limit":1000},True)
-        if len(rows)==1000:
-            for tile in self.tiles[1:]:
-                tile.configure(text="집계 한도 초과")
-            self.metrics.set("24시간 집계 한도 초과")
-            return
-        counts=[len({r["orderId"] for r in rows if r["side"]==side}) for side in ("BUY","SELL")]
-        pnl=sum((D(r["realizedPnl"]) for r in rows),D(0))
-        # USDT-linear contracts: closed notional minus signed PnL recovers entry notional.
-        basis=sum((D(r["quoteQty"])+(1 if r["side"]=="BUY" else -1)*D(r["realizedPnl"])
-                   for r in rows if D(r["realizedPnl"])!=0),D(0))
-        roi=f"{100*pnl/basis:+.2f}%" if basis else "—"
-        for tile,value in zip(self.tiles[1:],(f"{counts[0]}  /  {counts[1]}",f"{pnl:+,.2f}",roi)):
-            tile.configure(text=value)
-        self.metrics.set(f"24h 매수 {counts[0]} · 매도 {counts[1]}   |   실현 {pnl:+.2f} USDT   |   유손익 청산 원금 대비 {roi} (비용 전)")
+    def set_running(self,running):
+        self.running=running
+        for w in (self.select,self.strategy):
+            w.configure(state="disabled" if running else "readonly")
+        for w in (self.amount,self.lev_entry):
+            w.configure(state="disabled" if running else "normal")
+        if not running and self.floor.signals[0]!="대기":
+            pass
 
     def stop(self):
-        self.running=False
-        for w in (self.select, self.strategy):
-            w.configure(state="readonly")
-        for w in (self.key, self.secret, self.amount, self.lev_entry):
-            w.configure(state="normal")
-        if self.job is not None:
-            self.root.after_cancel(self.job)
-            self.job=None
-        self.state.set("자동매매 중지 · 보유 포지션 유지")
+        if not self.linked:
+            return self.note("계좌를 먼저 연결하세요.")
+        self.call("중지",lambda: self.server.pause(True),"중지 요청 · 새 매매를 멈춥니다 (열린 포지션 유지)")
 
     def start(self):
         if self.running:
+            return self.note("이미 서버에서 자동매매 중이에요.")
+        try:
+            if not self.linked:
+                raise ValueError("계좌를 먼저 연결하세요.")
+            w,lev=self.read_weight(),self.read_leverage()
+        except Exception as e:
+            return self.note(str(e))
+        if not messagebox.askyesno("퀀트 트레이딩 시작",
+                f"서버(폰 앱과 같은 계정) · Demo BTCUSDT · {LEVELS[0]}\n진입 비중 {w:g}% · 배율 {lev}x\n"
+                "다음 09:00 일봉 마감부터 서버가 24시간 매매합니다. 맥을 꺼도 계속돼요.\n"
+                "기존 BTCUSDT 포지션도 전략에 따라 청산될 수 있습니다. 시작할까요?"):
             return
-        try:
-            if not self.client or self.environment!=self.mode.get():
-                raise ValueError("선택한 환경으로 계좌를 먼저 연결하세요.")
-            self.weight=D(self.amount.get().strip().rstrip("%"))
-            if not self.weight.is_finite() or not 0<self.weight<=100:
-                raise ValueError("비중은 0보다 크고 100 이하인 %로 입력하세요.")
-            lev=self.read_leverage()
-            self.active_level=self.level.get()
-            if self.client.get("v1/positionSide/dual",private=True)["dualSidePosition"]:
-                raise ValueError("바이낸스 단방향 모드가 필요합니다.")
-            qty=self.client.position()
-            if self.client.get("v1/openOrders",{"symbol":SYMBOL},True):
-                raise ValueError("BTCUSDT 미체결 주문을 먼저 확인하세요.")
-            if not messagebox.askyesno("퀀트 트레이딩 시작",f"{self.environment} BTCUSDT · {self.active_level}\n진입 비중 {self.weight}% (사용 가능 USDT 대비 증거금) · 배율 {lev}x\n기존 {qty} BTC 전체도 전략에 따라 청산합니다. 시작할까요?"):
-                return
-            lev=self.client.set_leverage(lev)
-            self.note(f"배율 설정 완료 · BTCUSDT {lev}x")
-            self.expected=qty
-            self.last_day=None
-            self.running=True
-            for w in (self.select,self.strategy,self.key,self.secret,self.amount,self.lev_entry):
-                w.configure(state="disabled")
-            self.tick()
-        except Exception as e:
-            self.stop()
-            self.note(str(e))
+        def go():
+            self.server.settings(weight=w,leverage=lev)
+            return self.server.pause(False)
+        self.call("시작",go,f"시작 요청 · 비중 {w:g}% · {lev}x")
 
-    def fill(self,delta,closing):
-        result=self.client.order(delta,closing)
-        self.expected+=delta
-        message=f"{self.environment} 체결 {result['side']} {result['executedQty']} BTC @ {result.get('avgPrice') or result.get('cumQuote') and float(result['cumQuote'])/float(result['executedQty']) or '시장가'}"
-        self.note(message)
-        self.root.bell()
-        self.refresh()
-        try:
-            self.notifier.send(message)
-        except Exception:
-            self.note("텔레그램 알림 전송 실패")
-
-    def tick(self):
-        self.job=None
-        try:
-            c=self.client
-            now=int(c.get("v1/time")["serverTime"])
-            bars=c.get("v1/klines",{"symbol":SYMBOL,"interval":"1d","limit":65})
-            closed=[b for b in bars if b[6]<now]
-            day=closed[-1][6]
-            qty=c.position()
-            if qty!=self.expected:
-                raise ValueError("거래소 포지션이 바뀌어 중지했습니다.")
-            sign=int(qty>0)-int(qty<0)
-            target=direction([D(b[4]) for b in closed],self.active_level,sign)
-            closes=[D(b[4]) for b in closed]
-            self.floor.signals=[{0:"관망",1:"롱",-1:"숏"}[direction(closes,level,sign)] for level in LEVELS]
-            self.floor.paint()
-            if self.last_day!=day and now-day<=120000 and target!=sign:
-                if qty:
-                    self.fill(-qty,True)
-                    if c.position()!=0:
-                        raise ValueError("청산 후 포지션 확인 필요")
-                if target:
-                    last,sma=closes[-1],mean(closes[-50:])
-                    gap=(last/sma-1)*100
-                    # 비중: 청산 후 사용 가능 USDT x 비중% = 증거금, x 계좌 배율 = 명목금액
-                    info=next(s for s in c.get("v1/exchangeInfo")["symbols"] if s["symbol"]==SYMBOL)
-                    filters={f["filterType"]:f for f in info["filters"]}
-                    lot=filters["MARKET_LOT_SIZE"]
-                    step=D(lot["stepSize"])
-                    price=D(c.get("v1/ticker/price",{"symbol":SYMBOL})["price"])
-                    lev=c.leverage()
-                    notional=c.usdt_available()*self.weight/100*lev
-                    size=(notional/price//step)*step
-                    if not D(lot["minQty"])<=size<=D(lot["maxQty"]) or size*price<D(filters["MIN_NOTIONAL"]["notional"]):
-                        raise ValueError(f"비중 {self.weight}% · {lev}x → 명목 {notional:.2f} USDT가 거래소 주문 범위 밖입니다.")
-                    self.note(f"진입 계산 · 비중 {self.weight}% · {lev}x · 명목 {notional:.2f} USDT · {size} BTC")
-                    self.fill(target*size,False)
-                    side={1:"롱",-1:"숏"}[target]
-                    self.entry_bubble=(time.time(),dict(target=target,date=time.strftime('%m/%d', time.localtime(day/1000)),
-                                       last=last,gap=gap,flipped=bool(qty),weight=self.weight,lev=lev,size=size,notional=size*price))
-                    self.note(f"{side} 진입 근거 · 종가 {last:,.1f} vs 50일 평균 {sma:,.1f} ({gap:+.2f}%)")
-                    self.update_bubble(price)
-            self.last_day=day
-            self.tiles[0].configure(text=f"{self.expected:f}")
-            self.stats(c,now)
-            self.state.set(f"{self.environment} 자동 감시 · {self.active_level} · 목표 {['관망','롱','숏'][target]} · {self.expected} BTC")
-            self.job=self.root.after(30000,self.tick)
-        except Exception as e:
-            self.stop()
-            self.note(f"감시 중지 · 거래소 포지션 및 주문 확인: {e}")
+    def logout(self):
+        self.call("로그아웃",lambda: (self.server.logout(),{})[1],"이 맥에서 로그아웃 (서버 매매는 계속)")
+        self.linked=False
 
 
 if __name__=="__main__":

@@ -508,7 +508,7 @@ def build(d, levels):
     q=tk.Label(head,text=" ? ",bg="#2a2c31",fg=GOLD,cursor="hand2",font=("Malgun Gothic",12,"bold"))
     q.pack(side="right",padx=(0,6))
     q.bind("<Button-1>",lambda e: api_help(root))
-    label(api,"바이낸스 선물 계좌 연결 (기본 세팅)",9,MUTED).pack(fill="x",pady=(2,4))
+    label(api,"바이낸스 Demo 키로 서버 연결 (폰과 동기화)",9,MUTED).pack(fill="x",pady=(2,4))
     d.select=field("계좌 환경",d.mode,["Demo","Live"],parent=api)
     d.key=field("API Key",secret=True,parent=api)
     d.secret=field("Secret Key",secret=True,parent=api)
@@ -516,7 +516,7 @@ def build(d, levels):
     how=tk.Label(api,text="? API 키 만드는 법",bg=PANEL,fg=GOLD,cursor="hand2",font=("Malgun Gothic",10,"bold"))
     how.pack(anchor="w",pady=(10,0))
     how.bind("<Button-1>",lambda e: api_help(root))
-    tk.Label(api,text="키는 이 PC 파일에 저장되지 않아요.\n앱을 다시 켜면 다시 넣어 주세요.",bg=PANEL,fg=MUTED,
+    tk.Label(api,text="폰 앱과 같은 KBTC 서버에 연결돼요.\n같은 키 = 같은 계정 · 설정 · 매매.\n키는 서버에 암호화 저장, 이 맥엔\n로그인만 기억해요 (다시 안 넣어도 됨).",bg=PANEL,fg=MUTED,
              justify="left",anchor="w",font=("Malgun Gothic",9)).pack(fill="x",pady=(6,0))
     toggle_api(True)
     # ── TRADE 칸 ──
