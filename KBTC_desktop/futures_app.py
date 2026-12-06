@@ -74,6 +74,7 @@ class Desk:
         self.eth_1h, self.majors = [], []
         self.toggle_api = lambda show=None: None
         self.mode = tk.StringVar(value="Demo")
+        self.acct_mode, self.acct_name = "demo", "Binance Demo"
         self.level = tk.StringVar(value=LEVELS[0])
         self.persona = tk.StringVar(value="에겐")
         self.state = tk.StringVar(value="계좌 연결 대기")
@@ -81,7 +82,7 @@ class Desk:
         from quant_floor.floor_view import build
         build(self, LEVELS)
         self.persona.trace_add("write", lambda *_: (self.push_persona(), self.closes and self.update_bubble(self.last_price, force=True)))
-        self.select.configure(values=["Demo"])  # 서버는 Demo 계좌만 지원
+        self.select.configure(values=["Demo","Live"])  # 연결할 계좌 환경 (Live = 실계좌)
         self.amount.bind("<Return>", self.apply_weight)
         self.last_price = None
         self.market()
@@ -251,8 +252,10 @@ class Desk:
             self.refresh_err=msg
             return
         self.refresh_err=None
+        self.acct_mode=(st.get("settings") or {}).get("mode","demo")
+        self.acct_name=st.get("account_name") or "Binance Demo"
         if not self.linked:
-            self.note(f"서버 연결됨 · {st.get('exchange_name','Binance')} Demo · 키 {st.get('key_hint','')} · 폰 앱과 같은 계정")
+            self.note(f"서버 연결됨 · {st.get('account_name') or st.get('exchange_name','Binance')} · 키 {st.get('key_hint','')} · 폰 앱과 같은 계정")
             self.root.after(1500,lambda: self.toggle_api(False))
         self.linked=True
         from quant_floor.floor_view import show_account
@@ -384,11 +387,16 @@ class Desk:
                 self.note("저장된 서버 로그인으로 다시 조회합니다.")
                 return self.refresh()
             return self.note("API Key와 Secret Key를 넣어 주세요.")
+        mode="live" if self.mode.get()=="Live" else "demo"
+        if mode=="live" and not messagebox.askyesno("실계좌 연결",
+                "실계좌는 진짜 돈으로 매매해요. 손실은 되돌릴 수 없고 레버리지 때문에 청산될 수 있어요.\n"
+                "API 키는 출금 권한을 끈 채로 만드세요 (켜져 있으면 연결이 거부돼요).\n처음엔 소액으로 확인하세요. 연결할까요?"):
+            return
         self.state.set("서버에 연결 중…")
         import threading
         def work():
             try:
-                st=self.server.connect(key,secret); err=None
+                st=self.server.connect(key,secret,mode,mode=="live"); err=None
             except Exception as e:
                 st,err=None,e
             def done():
@@ -426,7 +434,8 @@ class Desk:
         except Exception as e:
             return self.note(str(e))
         if not messagebox.askyesno("퀀트 트레이딩 시작",
-                f"서버(폰 앱과 같은 계정) · Demo BTCUSDT · {LEVELS[0]}\n진입 비중 {w:g}% · 배율 {lev}x\n"
+                ("⚠️ 실계좌 · 진짜 돈으로 매매합니다.\n" if self.acct_mode=="live" else "")+
+                f"서버(폰 앱과 같은 계정) · {self.acct_name} BTCUSDT · {LEVELS[0]}\n진입 비중 {w:g}% · 배율 {lev}x\n"
                 "다음 09:00 일봉 마감부터 서버가 24시간 매매합니다. 맥을 꺼도 계속돼요.\n"
                 "기존 BTCUSDT 포지션도 전략에 따라 청산될 수 있습니다. 시작할까요?"):
             return

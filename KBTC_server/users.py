@@ -1,11 +1,12 @@
-"""여러 사람이 각자 바이낸스/OKX/Gate Demo API 키로 쓰는 사용자 저장소.
+"""여러 사람이 각자 바이낸스/OKX/Gate API 키(Demo 또는 실계좌)로 쓰는 사용자 저장소.
 
 - 사용자 ID = API Key 의 SHA-256 앞 16자리 (OKX/Gate 는 "거래소:키"). 키 자체는 파일 이름에 안 남김
 - OKX 는 Passphrase 도 필요 (같이 암호화 저장)
 - 키는 서버 비밀값으로 만든 HMAC 키스트림으로 암호화해 /data/users/<id>/keys.json 에 저장
 - 매매 기록은 /data/users/<id>/state.json
 - 서버 주인(환경변수 BINANCE_API_KEY)의 키로 접속하면 기존 /data/state.json 을 그대로 쓰는 'owner'
-- 공유 사용자는 안전을 위해 Demo 계좌만 허용
+- 계좌 환경(mode)은 연결할 때 고른다: demo(모의) / live(실계좌). keys.json 에 같이 저장, 예전 사용자는 demo
+- 실계좌는 (1) 사용자가 위험 고지에 동의해야 하고 (2) 출금 권한이 켜진 키는 거부한다 (거래소가 알려줄 때)
 """
 from __future__ import annotations
 
@@ -65,11 +66,33 @@ def decrypt(blob: str) -> str:
 
 
 EXCHANGES = {"binance": "Binance", "okx": "OKX", "gate": "Gate"}
+MODES = ("demo", "live")
 KEY_HELP = {
-    "binance": "키가 맞지 않거나 Futures 권한이 꺼져 있어요. Demo Trading API 에서 만든 키인지, Enable Futures 가 켜져 있는지 확인하세요.",
-    "okx": "키·Secret·Passphrase 가 맞지 않거나 모의거래(Demo trading)용 키가 아니에요. OKX 모의거래 화면에서 만든 API 키인지, 권한에 Trade 가 있는지 확인하세요.",
-    "gate": "키가 맞지 않거나 TestNet 키가 아니에요. Gate TestNet 에서 만든 키인지, Perpetual Futures 읽기·쓰기 권한이 있는지 확인하세요.",
+    ("binance", "demo"): "키가 맞지 않거나 Futures 권한이 꺼져 있어요. Demo Trading API 에서 만든 키인지, Enable Futures 가 켜져 있는지 확인하세요.",
+    ("okx", "demo"): "키·Secret·Passphrase 가 맞지 않거나 모의거래(Demo trading)용 키가 아니에요. OKX 모의거래 화면에서 만든 API 키인지, 권한에 Trade 가 있는지 확인하세요.",
+    ("gate", "demo"): "키가 맞지 않거나 TestNet 키가 아니에요. Gate TestNet 에서 만든 키인지, Perpetual Futures 읽기·쓰기 권한이 있는지 확인하세요.",
+    ("binance", "live"): "키가 맞지 않거나 Futures 권한이 꺼져 있어요. binance.com API 관리에서 만든 실계좌 키인지, Enable Futures 가 켜져 있는지, IP 제한에 막히지 않았는지 확인하세요.",
+    ("okx", "live"): "키·Secret·Passphrase 가 맞지 않거나 실거래용 키가 아니에요. OKX 실거래 API 관리에서 만든 키인지, 권한에 Trade 가 있는지 확인하세요.",
+    ("gate", "live"): "키가 맞지 않거나 실계좌 키가 아니에요. gate.com API 관리에서 만든 키인지, Perpetual Futures 읽기·쓰기 권한이 있는지 확인하세요.",
 }
+KEY_ERRS = ("-2015", "-2014", "-2008", "401", "50111", "50113", "50119", "50101", "INVALID_KEY", "INVALID_SIGNATURE", "FORBIDDEN")
+
+
+def mode_name(exchange: str, mode: str) -> str:
+    """화면·알림용 계좌 이름: Binance Demo / OKX 모의거래 / Gate TestNet / ○○ 실계좌"""
+    if mode == "live":
+        return f"{EXCHANGES.get(exchange, exchange)} 실계좌"
+    return f"{EXCHANGES.get(exchange, exchange)} " + {"okx": "모의거래", "gate": "TestNet"}.get(exchange, "Demo")
+
+
+def _works(cfg) -> bool:
+    try:
+        ex = bot.make_ex(cfg)
+        ex.sync()
+        ex.account()
+        return True
+    except Exception:
+        return False
 
 
 def uid_for(key: str, exchange: str = "binance") -> str:
@@ -110,9 +133,9 @@ class Store:
             except Exception as e:
                 bot.log(f"사용자 {uid} 불러오기 실패: {e}")
 
-    def _cfg_for(self, key, secret, exchange="binance", passphrase=""):
+    def _cfg_for(self, key, secret, exchange="binance", passphrase="", mode="demo"):
         cfg = copy.copy(self.base)
-        cfg.update(key=key, secret=secret, mode="demo", tg_token="", tg_chat="", exchange=exchange, passphrase=passphrase,
+        cfg.update(key=key, secret=secret, mode=mode if mode in MODES else "demo", tg_token="", tg_chat="", exchange=exchange, passphrase=passphrase,
                    weight=bot.D("30"), leverage=10, persona="에겐")
         return cfg
 
@@ -120,7 +143,7 @@ class Store:
         d = os.path.join(UDIR, uid)
         keys = json.load(open(os.path.join(d, "keys.json")))
         cfg = self._cfg_for(decrypt(keys["key"]), decrypt(keys["secret"]), keys.get("exchange", "binance"),
-                            decrypt(keys["passphrase"]) if keys.get("passphrase") else "")
+                            decrypt(keys["passphrase"]) if keys.get("passphrase") else "", keys.get("mode", "demo"))
         st = bot.load_state(os.path.join(d, "state.json"))
         st["__path"] = os.path.join(d, "state.json")
         bot.apply_overrides(cfg, st)
@@ -133,11 +156,14 @@ class Store:
     def get(self, uid):
         return self.ctxs.get(uid)
 
-    def connect(self, key: str, secret: str, exchange: str = "binance", passphrase: str = "") -> Ctx:
-        """키를 검증(Demo 선물 계좌 조회)하고 사용자로 등록."""
+    def connect(self, key: str, secret: str, exchange: str = "binance", passphrase: str = "",
+                mode: str = "demo", agree: bool = False) -> Ctx:
+        """키를 검증(선물 계좌 조회)하고 사용자로 등록. mode = demo | live"""
         key, secret, passphrase = key.strip(), secret.strip(), passphrase.strip()
         if exchange not in EXCHANGES:
             raise ValueError("거래소는 Binance / OKX / Gate 중에서 골라 주세요.")
+        if mode not in MODES:
+            raise ValueError("계좌는 Demo 또는 실계좌 중에서 골라 주세요.")
         if len(key) < 20 or len(secret) < 20:
             raise ValueError("API Key / Secret Key 를 정확히 붙여 넣어 주세요.")
         if exchange == "okx" and not passphrase:
@@ -147,7 +173,9 @@ class Store:
             if not hmac.compare_digest(secret, self.base["secret"]):
                 raise ValueError("Secret Key 가 맞지 않습니다.")
             return self.ctxs[uid]
-        cfg = self._cfg_for(key, secret, exchange, passphrase)
+        if mode == "live" and not agree:
+            raise ValueError("실계좌는 진짜 돈으로 매매해요. 위험 안내에 동의해야 연결할 수 있어요.")
+        cfg = self._cfg_for(key, secret, exchange, passphrase, mode)
         ex = bot.make_ex(cfg)
         try:
             ex.sync()
@@ -155,26 +183,40 @@ class Store:
             ex.account()
         except Exception as e:
             msg = str(e)
-            if any(c in msg for c in ("-2015", "-2014", "401", "50111", "50113", "50119", "50101", "INVALID_KEY", "INVALID_SIGNATURE", "FORBIDDEN")):
-                msg = KEY_HELP[exchange]
+            if any(c in msg for c in KEY_ERRS):
+                other = "live" if mode == "demo" else "demo"
+                if _works(self._cfg_for(key, secret, exchange, passphrase, other)):
+                    msg = (f"이 키는 {mode_name(exchange, other)} 키예요. 위에서 "
+                           f"'{'실계좌' if other == 'live' else 'Demo'}' 를 고르고 다시 연결해 주세요.")
+                else:
+                    msg = KEY_HELP[(exchange, mode)]
             raise ValueError(msg)
+        if mode == "live":
+            try:
+                wd = ex.withdraw_enabled()
+            except Exception as e:
+                bot.log(f"출금 권한 확인 실패({exchange}): {e}")
+                wd = None
+            if wd:
+                raise ValueError("이 키는 출금(Withdraw) 권한이 켜져 있어요. 안전을 위해 출금 권한을 끈 키만 연결할 수 있어요. "
+                                 "거래소 API 관리에서 출금 권한을 끄거나, 출금 없이 새 키를 만들어 주세요.")
         with _lock:
             d = os.path.join(UDIR, uid)
             os.makedirs(d, exist_ok=True)
             with open(os.path.join(d, "keys.json"), "w") as f:
                 json.dump({"key": encrypt(key), "secret": encrypt(secret), "exchange": exchange,
-                           "passphrase": encrypt(passphrase) if passphrase else "", "at": time.time()}, f)
+                           "passphrase": encrypt(passphrase) if passphrase else "", "mode": mode, "at": time.time()}, f)
             os.chmod(os.path.join(d, "keys.json"), 0o600)
             if uid in self.ctxs:  # 같은 키 다시 연결 → 시크릿 갱신
-                self.ctxs[uid].cfg.update(key=key, secret=secret, passphrase=passphrase)
+                self.ctxs[uid].cfg.update(key=key, secret=secret, passphrase=passphrase, mode=mode)
                 self.ctxs[uid].ex = bot.make_ex(self.ctxs[uid].cfg)
                 return self.ctxs[uid]
             ctx = self._load(uid)
             if not ctx.st.get("events"):
                 ctx.st["paused"] = True          # 새 사용자는 [퀀트 트레이딩 시작]을 눌러야 시작
-                ctx.tg.send(f"[KBTC] API 연결 완료 · {EXCHANGES[exchange]} Demo 계좌", notify=False)
+                ctx.tg.send(f"[KBTC] API 연결 완료 · {mode_name(exchange, mode)}", notify=False)
                 bot.save_state(ctx.st)
-            bot.log(f"사용자 연결 {uid} (총 {len(self.ctxs)}명)")
+            bot.log(f"사용자 연결 {uid} · {mode_name(exchange, mode)} (총 {len(self.ctxs)}명)")
             return ctx
 
     def remove(self, uid):

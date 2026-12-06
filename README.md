@@ -25,6 +25,7 @@ BTC 무기한 선물을 **Lv.1 50일선 추세** 전략으로 하루 한 번(09:
 ## 폰 앱 기능
 
 - **바이낸스 Demo · OKX 모의거래 · Gate TestNet** API 키로 각자 접속 (키는 서버에 암호화 저장, OKX 는 Passphrase 도 필요)
+- 연결할 때 **Demo(모의) / 실계좌** 선택. 실계좌는 위험 안내 동의가 필요하고, 출금 권한이 켜진 키는 거부(Binance·OKX)
 - 포지션 카드(OKX식), TP/SL(가격·% · 부분 수량), Close / Close all, PNL 공유 카드
 - 계좌 그래프(1D~1Y), Analysis(7D·30D·90D·All, 승률, 손익비, Trading calendar, 펀딩비)
 - 배율별 백테스트, 픽셀 트레이더 브리핑(에겐/테토 말투)

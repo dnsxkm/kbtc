@@ -104,7 +104,7 @@ class Futures:
         self.base = "https://demo-fapi.binance.com" if cfg["mode"] == "demo" else "https://fapi.binance.com"
         self.offset = 0
 
-    def req(self, method, path, params=None, signed=False):
+    def req(self, method, path, params=None, signed=False, base=None):
         params = dict(params or {})
         if signed:
             params["timestamp"] = int(time.time() * 1000) + self.offset
@@ -112,7 +112,7 @@ class Futures:
             q = urllib.parse.urlencode(params)
             params["signature"] = hmac.new(self.secret.encode(), q.encode(), hashlib.sha256).hexdigest()
         q = urllib.parse.urlencode(params)
-        url = self.base + path + ("?" + q if q else "")
+        url = (base or self.base) + path + ("?" + q if q else "")
         r = urllib.request.Request(url, method=method, headers={"User-Agent": "KBTC/1.0", "X-MBX-APIKEY": self.key})
         try:
             with urllib.request.urlopen(r, timeout=15) as res:
@@ -148,6 +148,13 @@ class Futures:
 
     def account(self):
         return self.req("GET", "/fapi/v3/account", signed=True)
+
+    def withdraw_enabled(self):
+        """실계좌 키에 출금 권한이 켜져 있는지. Demo 는 확인할 곳이 없어 None."""
+        if "demo" in self.base:
+            return None
+        r = self.req("GET", "/sapi/v1/account/apiRestrictions", signed=True, base="https://api.binance.com")
+        return bool(r.get("enableWithdrawals"))
 
     def available(self):
         rows = self.req("GET", "/fapi/v3/balance", signed=True)

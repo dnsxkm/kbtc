@@ -21,6 +21,10 @@
   header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
   header img{height:30px;max-width:62vw;object-fit:contain;object-position:left}
   .badge{font-size:11px;font-weight:800;padding:3px 8px;border-radius:99px;background:#2a2d34;color:var(--muted);letter-spacing:.04em}
+  .badge.live{background:var(--red);color:#fff}
+  .modeseg button.on[data-m="live"]{background:var(--red);color:#fff}
+  .livebox{display:none;background:rgba(214,69,93,.12);border:1px solid rgba(214,69,93,.45);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--ink);margin:6px 0;line-height:1.5}
+  .livebox .chk{margin-top:8px;font-weight:700}
   .price{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:2px 0 12px}
   .price b{font-size:26px;font-variant-numeric:tabular-nums}
   .muted{color:var(--muted)} .up{color:var(--up)} .down{color:var(--down)} .gold{color:var(--gold)}
@@ -238,16 +242,20 @@
 <body>
 <div id="login">
   <img src="/logo.png" alt="KOREA BITCOIN">
-  <h3 style="margin:0 0 6px"><span class="exName">Binance</span> Demo API 연결</h3>
-  <p class="muted" style="margin:0 0 10px;font-size:13px">내 데모 계좌로 KBTC 퀀트 트레이딩을 시작해요</p>
+  <h3 style="margin:0 0 6px"><span class="exName">Binance</span> <span class="modeName">Demo</span> API 연결</h3>
+  <p class="muted" style="margin:0 0 10px;font-size:13px" id="loginSub">내 데모 계좌로 KBTC 퀀트 트레이딩을 시작해요</p>
   <div class="seg exseg" id="exLogin"><button data-x="binance" class="on">Binance</button><button data-x="okx">OKX</button><button data-x="gate">Gate</button></div>
+  <div class="seg exseg modeseg" id="mdLogin"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
+  <div class="livebox" id="liveLogin">⚠️ <b>실계좌</b>는 진짜 돈으로 매매해요. 손실이 나도 되돌릴 수 없고, 레버리지 때문에 청산될 수 있어요.<br>
+    • API 키는 <b>출금 권한을 끈 채로</b> 만드세요 (Binance·OKX 는 켜져 있으면 연결을 막아요).<br>• 처음엔 <b>소액</b>으로 09:00 전환이 잘 되는지 확인하세요.
+    <label class="chk"><input type="checkbox" id="agreeLogin"> 위 내용을 이해했고, 실계좌로 연결할게요</label></div>
   <input class="in" id="k" placeholder="API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
   <input class="in" id="s" type="password" placeholder="Secret Key" autocomplete="off">
   <input class="in pp" id="p" type="password" placeholder="Passphrase (OKX 키 만들 때 정한 것)" autocomplete="off" style="display:none">
   <button class="pill green" id="connectBtn">연결하기</button>
   <button class="pill dark" data-help>? API 키 만드는 법</button>
   <p id="loginErr" style="color:var(--down);font-size:13px"></p>
-  <p class="muted" style="font-size:12px">키는 서버에 암호화되어 저장되고, Demo(모의) 계좌에서만 동작해요.</p>
+  <p class="muted" style="font-size:12px">키는 서버에 암호화되어 저장돼요. 고른 계좌(Demo 또는 실계좌)에서만 매매해요.</p>
 </div>
 
 <div class="wrap" id="app" style="display:none">
@@ -415,11 +423,15 @@
 
 <div class="sheet" id="apiSheet"><div class="box">
   <h2>API <button class="q" data-help>?</button><button class="x" data-close>✕</button></h2>
-  <p class="muted" style="margin:0 0 10px;font-size:13px">Demo 선물 계좌 연결 설정</p>
+  <p class="muted" style="margin:0 0 10px;font-size:13px">선물 계좌 연결 설정</p>
   <div class="row"><span class="muted">연결된 키</span><b id="keyHint">—</b></div>
-  <div class="row"><span class="muted">계좌</span><b id="acctName">Binance Demo · USDT 무기한 선물</b></div>
+  <div class="row"><span class="muted">계좌</span><b id="acctName">—</b></div>
   <p class="muted" style="margin:14px 0 2px;font-size:13px;font-weight:700">다른 키·거래소로 바꾸기</p>
   <div class="seg exseg" id="exSheet"><button data-x="binance" class="on">Binance</button><button data-x="okx">OKX</button><button data-x="gate">Gate</button></div>
+  <div class="seg exseg modeseg" id="mdSheet"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
+  <div class="livebox" id="liveSheet">⚠️ <b>실계좌</b>는 진짜 돈으로 매매해요. 손실이 나도 되돌릴 수 없고, 레버리지 때문에 청산될 수 있어요.<br>
+    • API 키는 <b>출금 권한을 끈 채로</b> 만드세요 (Binance·OKX 는 켜져 있으면 연결을 막아요).<br>• 처음엔 <b>소액</b>으로 09:00 전환이 잘 되는지 확인하세요.
+    <label class="chk"><input type="checkbox" id="agreeSheet"> 위 내용을 이해했고, 실계좌로 연결할게요</label></div>
   <input class="in" id="k2" placeholder="API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
   <input class="in" id="s2" type="password" placeholder="Secret Key" autocomplete="off">
   <input class="in pp" id="p2" type="password" placeholder="Passphrase (OKX 키 만들 때 정한 것)" autocomplete="off" style="display:none">
@@ -467,9 +479,10 @@
 </div></div>
 
 <div class="sheet" id="helpSheet"><div class="box">
-  <h2><span class="exName">Binance</span> Demo API 키 만드는 법<button class="x" data-close>✕</button></h2>
+  <h2><span class="exName">Binance</span> <span class="modeName">Demo</span> API 키 만드는 법<button class="x" data-close>✕</button></h2>
   <div class="seg exseg" id="exHelp"><button data-x="binance" class="on">Binance</button><button data-x="okx">OKX</button><button data-x="gate">Gate</button></div>
-  <div data-ex="binance">
+  <div class="seg exseg modeseg" id="mdHelp"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
+  <div data-ex="binance" data-m="demo">
   <ol class="steps">
     <li><b>demo.binance.com</b> 에 접속해 바이낸스 계정으로 로그인해요. 위에 <b>DEMO TRADING</b> 표시가 보이면 맞아요.</li>
     <li>오른쪽 위 <b>사람 아이콘</b>을 누르고 <b>Demo Trading API</b> 를 선택해요.</li>
@@ -484,7 +497,7 @@
   <div class="note">• 실계좌가 아닌 <b>Demo</b> 키만 써요. 진짜 돈은 움직이지 않아요.<br>• 선물 포지션 모드는 기본값인 <b>단방향(One-way)</b> 이어야 해요.<br>• API Key·Secret 은 비밀번호처럼 다른 사람에게 보내지 마세요.</div>
   <a class="linkbtn" href="https://demo.binance.com/en/my/settings/api-management" target="_blank" rel="noopener">바이낸스 Demo API 관리 열기 ↗</a>
   </div>
-  <div data-ex="okx" style="display:none">
+  <div data-ex="okx" data-m="demo" style="display:none">
   <ol class="steps">
     <li><b>okx.com</b> 에 로그인하고 위쪽 메뉴에서 <b>거래 → 모의 거래(Demo trading)</b> 로 들어가요.</li>
     <li>모의 거래 화면에서 오른쪽 위 <b>사람 아이콘 → 모의 거래 API(Demo Trading API)</b> 를 눌러요.</li>
@@ -498,7 +511,7 @@
   <div class="note">• 꼭 <b>모의 거래</b> 화면에서 만든 키여야 해요. 실거래 키는 연결되지 않아요.<br>• 마진은 교차(Cross)로 들어가요.<br>• Key·Secret·Passphrase 는 다른 사람에게 보내지 마세요.</div>
   <a class="linkbtn" href="https://www.okx.com/account/my-api" target="_blank" rel="noopener">OKX API 관리 열기 ↗</a>
   </div>
-  <div data-ex="gate" style="display:none">
+  <div data-ex="gate" data-m="demo" style="display:none">
   <ol class="steps">
     <li><b>testnet.gate.com</b> 에 접속해 Gate 계정으로 로그인해요.</li>
     <li>오른쪽 위 <b>사람 아이콘 → API Keys</b> 에서 <b>Create API Key</b> 를 눌러요.</li>
@@ -509,6 +522,44 @@
   </ol>
   <div class="note">• 실거래가 아닌 <b>TestNet</b> 키만 써요. 진짜 돈은 움직이지 않아요.<br>• 마진은 교차(Cross)로 들어가요.<br>• Key·Secret 은 다른 사람에게 보내지 마세요.</div>
   <a class="linkbtn" href="https://testnet.gate.com" target="_blank" rel="noopener">Gate TestNet 열기 ↗</a>
+  </div>
+  <div data-ex="binance" data-m="live" style="display:none">
+  <ol class="steps">
+    <li><b>binance.com</b> 에 로그인해 <b>USDⓈ-M 선물 계좌</b>가 열려 있는지 확인해요. 처음이면 선물 화면에서 계좌 개설부터 해요.</li>
+    <li>오른쪽 위 <b>사람 아이콘 → API 관리(API Management)</b> 로 가요.</li>
+    <li><b>API 만들기 → System generated</b>, 이름(예: <b>KBTC</b>)을 적고 보안 인증을 마쳐요.</li>
+    <li><b>API Key · Secret Key</b> 를 복사해 KBTC 칸에 붙여넣어요. <span class="muted">Secret 은 이 화면을 벗어나면 다시 볼 수 없어요.</span></li>
+    <li><b>Edit restrictions</b> 에서 <b>Enable Futures</b> 를 켜요. <b>Enable Withdrawals(출금)</b> 는 반드시 <b>끈 채로</b> 둬요.</li>
+    <li>선물 포지션 모드는 <b>단방향(One-way)</b>, 선물 지갑에 <b>USDT</b> 가 있어야 해요.</li>
+    <li>KBTC 에서 <b>실계좌</b> 선택 → 위험 안내 동의 → <b>연결하기</b> → <b>퀀트 트레이딩 시작</b>.</li>
+  </ol>
+  <div class="note">• <b>진짜 돈</b>이 움직여요. 처음엔 소액으로 시작하세요.<br>• 출금 권한이 켜진 키는 KBTC 가 연결을 막아요.<br>• IP 제한을 걸었다면 KBTC 서버 IP 가 허용돼 있어야 해요. 모르면 IP 제한 없이 두되 출금은 꼭 끄세요.</div>
+  <a class="linkbtn" href="https://www.binance.com/en/my/settings/api-management" target="_blank" rel="noopener">바이낸스 API 관리 열기 ↗</a>
+  </div>
+  <div data-ex="okx" data-m="live" style="display:none">
+  <ol class="steps">
+    <li><b>okx.com</b> 에 로그인해요. <b>모의 거래가 아닌 실거래 화면</b>인지 확인해요.</li>
+    <li>오른쪽 위 <b>사람 아이콘 → API</b> 에서 <b>API 키 만들기</b>를 눌러요.</li>
+    <li>이름(예: <b>KBTC</b>)과 <b>Passphrase</b> 를 정해요. KBTC 에도 똑같이 넣어야 해요.</li>
+    <li>권한은 <b>읽기</b>와 <b>거래(Trade)</b> 만 체크해요. <b>출금(Withdraw)은 체크하지 마세요.</b></li>
+    <li><b>API Key · Secret Key · Passphrase</b> 를 KBTC 칸에 넣어요.</li>
+    <li>설정에서 <b>계정 모드</b>는 <b>선물 모드(Spot and futures)</b> 이상, <b>포지션 모드</b>는 <b>단방향(One-way)</b>, 트레이딩 계정에 <b>USDT</b> 가 있어야 해요.</li>
+    <li>KBTC 에서 <b>실계좌</b> 선택 → 위험 안내 동의 → <b>연결하기</b> → <b>퀀트 트레이딩 시작</b>.</li>
+  </ol>
+  <div class="note">• <b>진짜 돈</b>이 움직여요. 처음엔 소액으로 시작하세요.<br>• 출금 권한이 켜진 키는 KBTC 가 연결을 막아요.<br>• 마진은 교차(Cross)로 들어가요.</div>
+  <a class="linkbtn" href="https://www.okx.com/account/my-api" target="_blank" rel="noopener">OKX API 관리 열기 ↗</a>
+  </div>
+  <div data-ex="gate" data-m="live" style="display:none">
+  <ol class="steps">
+    <li><b>gate.com</b> 에 로그인해요. (TestNet 이 아닌 실제 사이트)</li>
+    <li>오른쪽 위 <b>사람 아이콘 → API 관리(API Keys)</b> 에서 <b>Create API Key</b> 를 눌러요.</li>
+    <li>이름(예: <b>KBTC</b>)을 적고 권한에서 <b>Perpetual Futures 읽기·쓰기</b> 만 체크해요. <b>출금(Withdrawal)은 체크하지 마세요.</b></li>
+    <li><b>Key · Secret</b> 을 KBTC 칸에 붙여넣어요. (Passphrase 는 필요 없어요)</li>
+    <li><b>USDT 무기한 선물</b> 계좌로 USDT 를 옮기고, 포지션 모드는 <b>단일(Single)</b> 로 두세요.</li>
+    <li>KBTC 에서 <b>실계좌</b> 선택 → 위험 안내 동의 → <b>연결하기</b> → <b>퀀트 트레이딩 시작</b>.</li>
+  </ol>
+  <div class="note">• <b>진짜 돈</b>이 움직여요. 처음엔 소액으로 시작하세요.<br>• Gate 는 출금 권한을 KBTC 가 확인할 수 없어요. <b>꼭 직접 꺼 주세요.</b><br>• 마진은 교차(Cross)로 들어가요.</div>
+  <a class="linkbtn" href="https://www.gate.com/myaccount/api_key_manage" target="_blank" rel="noopener">Gate API 관리 열기 ↗</a>
   </div>
 </div></div>
 
@@ -531,32 +582,55 @@ async function api(path, body){
 function showLogin(){ $("app").style.display = "none"; $("login").style.display = "block"; }
 const EXN = {binance: "Binance", okx: "OKX", gate: "Gate"};
 const EX = {exLogin: "binance", exSheet: "binance", exHelp: "binance"};
+const MD = {mdLogin: "demo", mdSheet: "demo", mdHelp: "demo"};
+const DEMO_NAME = {binance: "Demo", okx: "모의거래", gate: "TestNet"};
+const modeLabel = (ex, m) => m === "live" ? "실계좌" : DEMO_NAME[ex];
+function showHelp(){
+  const x = EX.exHelp, m = MD.mdHelp;
+  document.querySelectorAll("#helpSheet [data-ex]").forEach(d => d.style.display = d.dataset.ex === x && d.dataset.m === m ? "" : "none");
+  document.querySelector("#helpSheet .exName").textContent = EXN[x];
+  document.querySelector("#helpSheet .modeName").textContent = modeLabel(x, m);
+}
+function loginTitle(){
+  document.querySelector("#login .exName").textContent = EXN[EX.exLogin];
+  document.querySelector("#login .modeName").textContent = modeLabel(EX.exLogin, MD.mdLogin);
+  $("loginSub").textContent = MD.mdLogin === "live" ? "내 실계좌로 KBTC 퀀트 트레이딩을 시작해요" : "내 데모 계좌로 KBTC 퀀트 트레이딩을 시작해요";
+}
+function pickMode(segId, m){
+  MD[segId] = m;
+  $(segId).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  if (segId === "mdLogin"){ $("liveLogin").style.display = m === "live" ? "block" : "none"; $("agreeLogin").checked = false; loginTitle(); }
+  if (segId === "mdSheet"){ $("liveSheet").style.display = m === "live" ? "block" : "none"; $("agreeSheet").checked = false; }
+  if (segId === "mdHelp") showHelp();
+}
+["mdLogin", "mdSheet", "mdHelp"].forEach(id => $(id).querySelectorAll("button").forEach(b => b.onclick = () => pickMode(id, b.dataset.m)));
 function pickEx(segId, x){
   EX[segId] = x;
   $(segId).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.x === x));
-  if (segId === "exLogin"){ $("p").style.display = x === "okx" ? "" : "none"; document.querySelector("#login .exName").textContent = EXN[x]; }
+  if (segId === "exLogin"){ $("p").style.display = x === "okx" ? "" : "none"; loginTitle(); }
   if (segId === "exSheet") $("p2").style.display = x === "okx" ? "" : "none";
-  if (segId === "exHelp"){
-    document.querySelectorAll("#helpSheet [data-ex]").forEach(d => d.style.display = d.dataset.ex === x ? "" : "none");
-    document.querySelector("#helpSheet .exName").textContent = EXN[x];
-  }
+  if (segId === "exHelp") showHelp();
 }
 ["exLogin", "exSheet", "exHelp"].forEach(id => $(id).querySelectorAll("button").forEach(b => b.onclick = () => pickEx(id, b.dataset.x)));
-async function connect(k, s, p, ex, errEl, btn){
-  errEl.textContent = ""; btn.disabled = true; const t = btn.textContent; btn.textContent = "키 확인 중…";
-  try { const st = await api("/api/connect", {exchange: ex, key: k.value, secret: s.value, passphrase: ex === "okx" ? p.value : ""}); k.value = s.value = p.value = "";
+async function connect(k, s, p, ex, mode, agree, errEl, btn){
+  errEl.textContent = "";
+  if (mode === "live" && !agree.checked){ const m = "실계좌는 위험 안내에 동의(체크)해야 연결돼요"; errEl.textContent = m; if (errEl.id !== "loginErr") toast(m); return; }
+  btn.disabled = true; const t = btn.textContent; btn.textContent = "키 확인 중…";
+  try { const st = await api("/api/connect", {exchange: ex, mode, agree: mode === "live" && agree.checked, key: k.value, secret: s.value, passphrase: ex === "okx" ? p.value : ""});
+        k.value = s.value = p.value = ""; agree.checked = false;
         $("login").style.display = "none"; $("app").style.display = "block"; closeSheets(); render(st); toast("API 연결 완료"); }
   catch(e){ errEl.textContent = e.message === "login" ? "" : e.message; if (errEl.id !== "loginErr") toast("실패: " + e.message); }
   finally { btn.disabled = false; btn.textContent = t; }
 }
-$("connectBtn").onclick = () => connect($("k"), $("s"), $("p"), EX.exLogin, $("loginErr"), $("connectBtn"));
-$("reconnect").onclick = () => connect($("k2"), $("s2"), $("p2"), EX.exSheet, {textContent: ""}, $("reconnect"));
+$("connectBtn").onclick = () => connect($("k"), $("s"), $("p"), EX.exLogin, MD.mdLogin, $("agreeLogin"), $("loginErr"), $("connectBtn"));
+$("reconnect").onclick = () => connect($("k2"), $("s2"), $("p2"), EX.exSheet, MD.mdSheet, $("agreeSheet"), {textContent: ""}, $("reconnect"));
 function closeSheets(){ document.querySelectorAll(".sheet").forEach(x => x.classList.remove("open")); }
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = closeSheets);
 document.querySelectorAll(".sheet").forEach(sh => sh.addEventListener("click", e => { if (e.target === sh) closeSheets(); }));
 document.querySelectorAll("[data-help]").forEach(b => b.onclick = () => {
   const from = $("app").style.display === "none" ? EX.exLogin : EX.exSheet;
-  closeSheets(); pickEx("exHelp", from); $("helpSheet").classList.add("open"); });
+  const md = $("app").style.display === "none" ? MD.mdLogin : MD.mdSheet;
+  closeSheets(); pickEx("exHelp", from); pickMode("mdHelp", md); $("helpSheet").classList.add("open"); });
 $("apiBtn").onclick = () => $("apiSheet").classList.add("open");
 $("logout").onclick = async () => { await fetch("/api/logout", {method: "POST"}); closeSheets(); showLogin(); };
 $("disconnect").onclick = async () => {
@@ -592,7 +666,8 @@ function typeBriefing(b, persona){
 
 function render(s){
   S = s;
-  $("mode").textContent = (s.settings.mode || "").toUpperCase() + (s.paused ? " · 일시정지" : "");
+  $("mode").textContent = (s.settings.mode === "live" ? "LIVE 실계좌" : (s.settings.mode || "").toUpperCase()) + (s.paused ? " · 일시정지" : "");
+  $("mode").classList.toggle("live", s.settings.mode === "live");
   $("btc").textContent = fmt(s.btc); $("btc").className = tone(s.btc_chg);
   $("btcChg").textContent = pct(s.btc_chg); $("btcChg").className = "chg " + tone(s.btc_chg);
   $("btcT").textContent = fmt(s.btc); $("btcT").className = tone(s.btc_chg); $("btcChgT").textContent = pct(s.btc_chg); $("btcChgT").className = tone(s.btc_chg);
@@ -646,7 +721,7 @@ function render(s){
   if (!draft) setDraft({weight: s.settings.weight, leverage: s.settings.leverage, persona: s.settings.persona}, false);
   $("pause").textContent = s.paused ? "퀀트 트레이딩 시작" : "중지"; $("pause").className = "pill " + (s.paused ? "green" : "red");
   $("keyHint").textContent = s.key_hint || "—";
-  if (s.exchange_name) $("acctName").textContent = s.exchange_name + " Demo · USDT 무기한 선물";
+  if (s.account_name) $("acctName").textContent = s.account_name + " · USDT 무기한 선물";
   renderTPSL(s);
   if (!render._hist) { render._hist = true; loadAnSummary(); loadEquity(); setInterval(loadEquity, 120000); setTimeout(loadRealized, 1500); setInterval(loadRealized, 60000); }
   renderBT();
@@ -694,7 +769,8 @@ $("save").onclick = async () => {
 $("pause").onclick = async () => {
   const next = !S.paused;
   if (next && !confirm("퀀트 트레이딩을 멈출까요? (열린 포지션은 그대로)")) return;
-  if (!next && !confirm(`비중 ${S.settings.weight}% · ${S.settings.leverage}배로 퀀트 트레이딩을 시작할까요?\n매일 09:00 일봉 마감 직후 50일선 신호로 자동 매매해요.`)) return;
+  const liveWarn = S.settings.mode === "live" ? `⚠️ ${S.account_name} · 진짜 돈으로 매매해요.\n` : "";
+  if (!next && !confirm(`${liveWarn}비중 ${S.settings.weight}% · ${S.settings.leverage}배로 퀀트 트레이딩을 시작할까요?\n매일 09:00 일봉 마감 직후 50일선 신호로 자동 매매해요.`)) return;
   try { render(await api("/api/pause", {paused: next})); toast(next ? "중지했어요" : "퀀트 트레이딩 시작!"); } catch(e){ toast("실패: " + e.message); }
 };
 

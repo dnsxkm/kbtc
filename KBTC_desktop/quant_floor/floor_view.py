@@ -508,7 +508,7 @@ def build(d, levels):
     q=tk.Label(head,text=" ? ",bg="#2a2c31",fg=GOLD,cursor="hand2",font=("Malgun Gothic",12,"bold"))
     q.pack(side="right",padx=(0,6))
     q.bind("<Button-1>",lambda e: api_help(root))
-    label(api,"바이낸스 Demo 키로 서버 연결 (폰과 동기화)",9,MUTED).pack(fill="x",pady=(2,4))
+    label(api,"바이낸스 키로 서버 연결 · Demo 또는 Live(실계좌)",9,MUTED).pack(fill="x",pady=(2,4))
     d.select=field("계좌 환경",d.mode,["Demo","Live"],parent=api)
     d.key=field("API Key",secret=True,parent=api)
     d.secret=field("Secret Key",secret=True,parent=api)
@@ -638,7 +638,10 @@ def api_help(root):
              ).pack(fill="x", padx=18, pady=(10, 6))
     Pill(w, "바이낸스 Demo API 관리 열기 ↗",
          lambda: webbrowser.open("https://demo.binance.com/en/my/settings/api-management"),
-         "#2a2c31", "#3a3d44", fg=GOLD).pack(fill="x", padx=18, pady=(6, 16))
+         "#2a2c31", "#3a3d44", fg=GOLD).pack(fill="x", padx=18, pady=(6, 4))
+    Pill(w, "바이낸스 실계좌 API 관리 열기 ↗",
+         lambda: webbrowser.open("https://www.binance.com/en/my/settings/api-management"),
+         "#2a2c31", "#3a3d44", fg=GOLD).pack(fill="x", padx=18, pady=(4, 16))
 
 
 VERDICT_COLOR = {"보수": MUTED, "안정": MINT, "균형": UP, "공격": "#a3d977", "공격 · 추천 상한": GOLD, "위험": "#ff9f43", "매우 위험": DOWN}

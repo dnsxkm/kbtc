@@ -71,8 +71,8 @@ class Server:
     def logged_in(self):
         return bool(self.token)
 
-    def connect(self, key, secret):
-        return self._call("POST", "/api/connect", {"exchange": "binance", "key": key, "secret": secret})
+    def connect(self, key, secret, mode="demo", agree=False):
+        return self._call("POST", "/api/connect", {"exchange": "binance", "mode": mode, "agree": agree, "key": key, "secret": secret})
 
     def state(self):
         return self._call("GET", "/api/state")

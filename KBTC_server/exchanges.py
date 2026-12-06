@@ -4,8 +4,8 @@ kbtc_bot.Futures(바이낸스)와 같은 메서드를 갖고, 응답도 바이�
 그래서 매매(kbtc_bot.decide)·앱(web.py)·분석(trade.py) 코드는 거래소를 몰라도 된다.
 
 수량은 항상 BTC 기준으로 주고받는다. (OKX 1계약 = 0.01 BTC, Gate 1계약 = 0.0001 BTC → 안에서 변환)
-- OKX: 모의거래(Demo)는 같은 주소에 'x-simulated-trading: 1' 헤더. 단방향(net) 포지션 모드, 교차(cross) 마진.
-- Gate: TestNet 은 api-testnet.gateapi.io. 단일(single) 포지션 모드, 교차(cross) 마진.
+- OKX: 모의거래(Demo)는 같은 주소에 'x-simulated-trading: 1' 헤더 (실계좌는 헤더 없음). 단방향(net) 포지션 모드, 교차(cross) 마진.
+- Gate: TestNet 은 api-testnet.gateapi.io, 실계좌는 api.gateio.ws. 단일(single) 포지션 모드, 교차(cross) 마진.
 표준 라이브러리만 사용.
 """
 from __future__ import annotations
@@ -57,6 +57,10 @@ class _Base:
     def available(self):
         return D(self.account()["availableBalance"])
 
+    def withdraw_enabled(self):
+        """키에 출금 권한이 켜져 있는지. 거래소가 알려주지 않으면 None."""
+        return None
+
 
 # ───────────────────────── OKX ─────────────────────────
 class Okx(_Base):
@@ -95,6 +99,10 @@ class Okx(_Base):
     def sync(self):
         self.offset = int(self.req("GET", "/api/v5/public/time")[0]["ts"]) - int(time.time() * 1000)
         return int(time.time() * 1000) + self.offset
+
+    def withdraw_enabled(self):
+        perm = self.req("GET", "/api/v5/account/config", signed=True)[0].get("perm", "")
+        return "withdraw" in perm
 
     def info(self):
         if not self._info:
