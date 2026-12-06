@@ -78,6 +78,11 @@ KEY_HELP = {
 KEY_ERRS = ("-2015", "-2014", "-2008", "401", "50111", "50113", "50119", "50101", "INVALID_KEY", "INVALID_SIGNATURE", "FORBIDDEN")
 
 
+def ip_hint() -> str:
+    ips = os.getenv("STATIC_IP", "").replace(",", " ").split()
+    return f" 키의 Trusted IP 에 KBTC 서버 IP {len(ips)}개({' '.join(ips)})가 모두 들어 있는지도 확인하세요." if ips else ""
+
+
 def mode_name(exchange: str, mode: str) -> str:
     """화면·알림용 계좌 이름: Binance Demo / OKX 모의거래 / Gate TestNet / ○○ 실계좌"""
     if mode == "live":
@@ -206,7 +211,7 @@ class Store:
                     msg = (f"이 키는 {mode_name(exchange, other)} 키예요. 위에서 "
                            f"'{'실계좌' if other == 'live' else 'Demo'}' 를 고르고 다시 연결해 주세요.")
                 else:
-                    msg = KEY_HELP[(exchange, mode)]
+                    msg = KEY_HELP[(exchange, mode)] + (ip_hint() if mode == "live" else "")
             raise ValueError(msg)
         if mode == "live":
             try:

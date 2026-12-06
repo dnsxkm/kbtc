@@ -259,6 +259,7 @@
   <div class="seg exseg modeseg" id="mdLogin"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
   <div class="livebox" id="liveLogin">⚠️ <b>실계좌</b>는 진짜 돈으로 매매해요. 손실이 나도 되돌릴 수 없고, 레버리지 때문에 청산될 수 있어요.<br>
     • API 키는 <b>출금 권한을 끈 채로</b> 만드세요 (Binance·OKX 는 켜져 있으면 연결을 막아요).<br>• 처음엔 <b>소액</b>으로 09:00 전환이 잘 되는지 확인하세요.
+    <div class="ipbox"><span class="muted">키 만들 때 Trusted IP 에<br><small>3개 전부 넣기</small></span><b class="srvIp">확인 중…</b><button class="ipcopy">복사</button></div>
     <label class="chk"><input type="checkbox" id="agreeLogin"> 위 내용을 이해했고, 실계좌로 연결할게요</label></div>
   <input class="in" id="k" placeholder="API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
   <input class="in" id="s" type="password" placeholder="Secret Key" autocomplete="off">
@@ -457,6 +458,7 @@
   <div class="seg exseg modeseg" id="mdSheet"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
   <div class="livebox" id="liveSheet">⚠️ <b>실계좌</b>는 진짜 돈으로 매매해요. 손실이 나도 되돌릴 수 없고, 레버리지 때문에 청산될 수 있어요.<br>
     • API 키는 <b>출금 권한을 끈 채로</b> 만드세요 (Binance·OKX 는 켜져 있으면 연결을 막아요).<br>• 처음엔 <b>소액</b>으로 09:00 전환이 잘 되는지 확인하세요.
+    <div class="ipbox"><span class="muted">키 만들 때 Trusted IP 에<br><small>3개 전부 넣기</small></span><b class="srvIp">확인 중…</b><button class="ipcopy">복사</button></div>
     <label class="chk"><input type="checkbox" id="agreeSheet"> 위 내용을 이해했고, 실계좌로 연결할게요</label></div>
   <input class="in" id="k2" placeholder="API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
   <input class="in" id="s2" type="password" placeholder="Secret Key" autocomplete="off">
@@ -640,6 +642,7 @@ function loginTitle(){
 function pickMode(segId, m){
   MD[segId] = m;
   $(segId).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  if (m === "live") loadIp();
   if (segId === "mdLogin"){ $("liveLogin").style.display = m === "live" ? "block" : "none"; $("agreeLogin").checked = false; loginTitle(); }
   if (segId === "mdSheet"){ $("liveSheet").style.display = m === "live" ? "block" : "none"; $("agreeSheet").checked = false; }
   if (segId === "mdHelp") showHelp();
