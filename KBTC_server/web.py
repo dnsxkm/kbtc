@@ -5,11 +5,14 @@
   POST /api/connect      {"exchange": "binance|okx|gate", "mode": "demo|live", "agree": true(실계좌),
                           "key": "...", "secret": "...", "passphrase": "(OKX)"}  → 키 확인 후 세션 쿠키
   GET  /api/state        시세·내 포지션·내 계좌·브리핑·설정·활동 기록
+  GET  /api/ip           거래소 키 Trusted IP 에 넣을 서버 고정 IP (환경변수 STATIC_IP) + 실제로 나가는 IP 확인
   POST /api/settings     {"weight": 30, "leverage": 10, "persona": "에겐"}
   POST /api/pause        {"paused": true|false}  (false = 퀀트 트레이딩 시작)
   GET  /api/accounts     이 기기에 연결된 계정 목록 (계정 이동용)
   POST /api/switch       {"uid": "..."}  이 기기에서 보는 계정 바꾸기 (다른 계정 매매는 계속)
   POST /api/logout       이 기기에서 지금 계정 로그아웃 (서버의 매매는 계속)
+  POST /api/tg_link      텔레그램 연결용 1회 링크 (10분) → {"url": "https://t.me/<봇>?start=<코드>"}
+  POST /api/tg_unlink    이 계정의 텔레그램 알림 끊기
   POST /api/disconnect   서버에서 내 API 키·기록 삭제 (매매 중지)
 텔레그램 (서버 주인만): tgbot.py 참고
 표준 라이브러리만 사용.
@@ -71,6 +74,22 @@ def nasdaq():
                     live=time.time() - m.get("regularMarketTime", 0) < 900)
     except Exception:
         return None
+
+
+# ───────────────────────── 서버 고정 IP (거래소 Trusted IP 용) ─────────────────────────
+_egress = {"ip": None, "at": 0.0}
+
+
+def server_ip():
+    """STATIC_IP = Railway 고정 IP. 실제로 나가는 IP(10분 캐시)와 같은지도 같이 알려준다."""
+    if time.time() - _egress["at"] > 600:
+        try:
+            _egress["ip"] = urllib.request.urlopen("https://api.ipify.org", timeout=8).read().decode().strip()
+        except Exception:
+            _egress["ip"] = None
+        _egress["at"] = time.time()
+    ips = os.getenv("STATIC_IP", "").replace(",", " ").split()   # Railway 고가용성이라 여러 개일 수 있음
+    return dict(ip=" ".join(ips), ips=ips, egress=_egress["ip"], ok=_egress["ip"] in ips)
 
 
 # ───────────────────────── 내 계좌 (사용자별 8초 캐시) ─────────────────────────
@@ -151,6 +170,7 @@ def snapshot(ctx):
                 paused=bool(st.get("paused")), owner=ctx.owner, key_hint=ctx.cfg["key"][:6] + "…" + ctx.cfg["key"][-4:],
                 exchange=ctx.cfg.get("exchange", "binance"), exchange_name=ctx.ex.NAME,
                 account_name=users.mode_name(ctx.cfg.get("exchange", "binance"), ctx.cfg["mode"]),
+                tg=dict(linked=bool(ctx.tg.token and ctx.tg.chat), available=bool(os.getenv("TELEGRAM_BOT_TOKEN"))),
                 events=list(reversed(st.get("events", [])[-20:])),
                 settings=dict(weight=float(ctx.cfg["weight"]), leverage=ctx.cfg["leverage"], persona=ctx.cfg["persona"],
                               mode=ctx.cfg["mode"], symbol=ctx.cfg["symbol"], max_lev=bot.MAX_LEV,
@@ -202,8 +222,7 @@ COOKIE = "Max-Age=7776000; Path=/; HttpOnly; Secure; SameSite=Strict"
 
 def account_label(ctx):
     """계정 이동 목록 이름: 실계좌 = 'OKX', 모의 = 'OKX (DEMO)'"""
-    name = users.EXCHANGES.get(ctx.cfg.get("exchange", "binance"), "Binance")
-    return name if ctx.cfg["mode"] == "live" else f"{name} (DEMO)"
+    return users.label(ctx.cfg)
 
 
 def account_row(ctx, active):
@@ -284,6 +303,8 @@ def make_handler(store):
                 if not ctx:
                     return self.send(401, {"error": "login"})
                 return self.send(200, {"accounts": [account_row(store.get(u), u == ctx.uid) for u in self.known()]})
+            if path == "/api/ip":
+                return self.send(200, server_ip())
             if path == "/healthz":
                 return self.send(200, {"ok": True, "users": len(store.all())})
             files = {"/": ("index.html", "text/html; charset=utf-8"), "/manifest.json": ("manifest.json", "application/manifest+json"),
@@ -341,6 +362,11 @@ def make_handler(store):
                     bot.save_state(ctx.st)
                     ctx.tg.send("[KBTC] TP/SL 저장(앱) · " + (f"익절 {ctx.cfg['tp_pct']:g}% / 손절 {ctx.cfg['sl_pct']:g}%"
                                 + ("".join(f" · {'익절' if k.startswith('TAKE') else '손절'} {p:,.1f}" for k, p in placed))))
+                elif path == "/api/tg_link":
+                    import tgbot
+                    return self.send(200, {"url": tgbot.make_link(ctx)})
+                elif path == "/api/tg_unlink":
+                    store.unlink_tg(ctx)
                 elif path == "/api/logout":
                     return self.send(200, after, extra=self.session(after["next"], rest))
                 elif path == "/api/disconnect":

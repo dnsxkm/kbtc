@@ -85,6 +85,18 @@ def mode_name(exchange: str, mode: str) -> str:
     return f"{EXCHANGES.get(exchange, exchange)} " + {"okx": "모의거래", "gate": "TestNet"}.get(exchange, "Demo")
 
 
+def label(cfg) -> str:
+    """계정 이동·텔레그램용 이름: 실계좌 'OKX', 모의 'OKX (DEMO)'"""
+    name = EXCHANGES.get(cfg.get("exchange", "binance"), "Binance")
+    return name if cfg["mode"] == "live" else f"{name} (DEMO)"
+
+
+def tag(cfg) -> str:
+    """텔레그램 머리말: '🔴 LIVE · OKX' / '🧪 DEMO · OKX'"""
+    name = EXCHANGES.get(cfg.get("exchange", "binance"), "Binance")
+    return f"🔴 LIVE · {name}" if cfg["mode"] == "live" else f"🧪 DEMO · {name}"
+
+
 def _works(cfg) -> bool:
     try:
         ex = bot.make_ex(cfg)
@@ -116,6 +128,7 @@ class Ctx:
         self.uid, self.cfg, self.st, self.owner = uid, cfg, st, owner
         self.ex = bot.make_ex(cfg)
         self.tg = tg
+        self.tg.label = tag(cfg)
         self.acct_cache, self.acct_at = None, 0.0
         self.last_err, self.err_at = None, 0.0
 
@@ -124,6 +137,8 @@ class Store:
     def __init__(self, base_cfg, owner_st, owner_tg):
         self.base = base_cfg
         self.owner_uid = uid_for(base_cfg["key"]) if base_cfg["key"] else "owner"
+        if owner_st.get("tg_chat") and not owner_tg.chat and base_cfg.get("tg_token"):
+            owner_tg.chat = owner_st["tg_chat"]  # 앱에서 텔레그램 연결한 경우 (환경변수가 우선)
         owner = Ctx(self.owner_uid, base_cfg, owner_st, owner_tg, owner=True)
         self.ctxs = {self.owner_uid: owner}
         os.makedirs(UDIR, exist_ok=True)
@@ -147,6 +162,8 @@ class Store:
         st = bot.load_state(os.path.join(d, "state.json"))
         st["__path"] = os.path.join(d, "state.json")
         bot.apply_overrides(cfg, st)
+        if st.get("tg_chat") and self.base.get("tg_token"):  # 앱에서 텔레그램 연결한 사용자
+            cfg.update(tg_token=self.base["tg_token"], tg_chat=st["tg_chat"])
         self.ctxs[uid] = Ctx(uid, cfg, st, bot.Telegram(cfg, st))
         return self.ctxs[uid]
 
@@ -210,6 +227,7 @@ class Store:
             if uid in self.ctxs:  # 같은 키 다시 연결 → 시크릿 갱신
                 self.ctxs[uid].cfg.update(key=key, secret=secret, passphrase=passphrase, mode=mode)
                 self.ctxs[uid].ex = bot.make_ex(self.ctxs[uid].cfg)
+                self.ctxs[uid].tg.label = tag(self.ctxs[uid].cfg)
                 return self.ctxs[uid]
             ctx = self._load(uid)
             if not ctx.st.get("events"):
@@ -218,6 +236,22 @@ class Store:
                 bot.save_state(ctx.st)
             bot.log(f"사용자 연결 {uid} · {mode_name(exchange, mode)} (총 {len(self.ctxs)}명)")
             return ctx
+
+    def chat_accounts(self, chat: str):
+        """이 텔레그램 채팅에 연결된 계정들 (서버 주인 먼저)."""
+        return [c for c in self.ctxs.values() if c.tg.token and str(c.tg.chat) == str(chat)]
+
+    def link_tg(self, ctx, chat: str):
+        ctx.tg.token, ctx.tg.chat = self.base.get("tg_token", ""), str(chat)
+        ctx.st["tg_chat"] = str(chat)
+        bot.save_state(ctx.st)
+
+    def unlink_tg(self, ctx):
+        if ctx.owner and self.base.get("tg_chat"):
+            raise ValueError("서버 주인 텔레그램은 서버 변수(TELEGRAM_CHAT_ID)로 연결돼 있어요.")
+        ctx.tg.chat = ""
+        ctx.st.pop("tg_chat", None)
+        bot.save_state(ctx.st)
 
     def remove(self, uid):
         if uid == self.owner_uid:

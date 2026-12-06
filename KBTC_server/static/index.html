@@ -33,6 +33,9 @@
   .modeseg button.on[data-m="live"]{background:var(--red);color:#fff}
   .livebox{display:none;background:rgba(214,69,93,.12);border:1px solid rgba(214,69,93,.45);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--ink);margin:6px 0;line-height:1.5}
   .livebox .chk{margin-top:8px;font-weight:700}
+  .ipbox{display:flex;align-items:center;gap:8px;background:#1e2026;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:12.5px}
+  .ipbox b{flex:1;font-family:ui-monospace,Menlo,monospace;font-size:14px;color:var(--gold)}
+  .ipbox button{border:0;background:#2a2c31;color:var(--ink);font:inherit;font-weight:800;padding:6px 12px;border-radius:99px}
   .price{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:2px 0 12px}
   .price b{font-size:26px;font-variant-numeric:tabular-nums}
   .muted{color:var(--muted)} .up{color:var(--up)} .down{color:var(--down)} .gold{color:var(--gold)}
@@ -441,6 +444,14 @@
   <p class="muted" style="margin:0 0 10px;font-size:13px">선물 계좌 연결 설정</p>
   <div class="row"><span class="muted">연결된 키</span><b id="keyHint">—</b></div>
   <div class="row"><span class="muted">계좌</span><b id="acctName">—</b></div>
+  <div id="tgBox">
+    <div class="row"><span class="muted">텔레그램 알림</span><b id="tgState">—</b></div>
+    <button class="pill dark" id="tgLink">텔레그램 연결</button>
+    <a class="linkbtn" id="tgOpen" target="_blank" rel="noopener" style="display:none">텔레그램 열어서 연결하기 ↗</a>
+    <button class="pill dark" id="tgUnlink" style="display:none">텔레그램 연결 끊기</button>
+    <div class="note" id="tgNote" style="display:none">링크를 누르고 텔레그램에서 <b>시작</b>을 누르면 연결돼요. 링크는 10분 동안 한 번만 쓸 수 있어요.<br>
+      계정이 여러 개면 계정마다 한 번씩 연결하세요. 같은 채팅에서 🔴 LIVE · 🧪 DEMO 로 구별돼요.</div>
+  </div>
   <p class="muted" style="margin:14px 0 2px;font-size:13px;font-weight:700" id="addHead">계정 추가 (다른 거래소 · Demo · 실계좌)</p>
   <div class="seg exseg" id="exSheet"><button data-x="binance" class="on">Binance</button><button data-x="okx">OKX</button><button data-x="gate">Gate</button></div>
   <div class="seg exseg modeseg" id="mdSheet"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
@@ -539,24 +550,29 @@
   <a class="linkbtn" href="https://testnet.gate.com" target="_blank" rel="noopener">Gate TestNet 열기 ↗</a>
   </div>
   <div data-ex="binance" data-m="live" style="display:none">
+  <div class="ipbox"><span class="muted">Trusted IP 에<br>넣을 주소<br><small>(전부 넣기)</small></span><b class="srvIp">확인 중…</b><button class="ipcopy">복사</button></div>
   <ol class="steps">
     <li><b>binance.com</b> 에 로그인해 <b>USDⓈ-M 선물 계좌</b>가 열려 있는지 확인해요. 처음이면 선물 화면에서 계좌 개설부터 해요.</li>
     <li>오른쪽 위 <b>사람 아이콘 → API 관리(API Management)</b> 로 가요.</li>
     <li><b>API 만들기 → System generated</b>, 이름(예: <b>KBTC</b>)을 적고 보안 인증을 마쳐요.</li>
     <li><b>API Key · Secret Key</b> 를 복사해 KBTC 칸에 붙여넣어요. <span class="muted">Secret 은 이 화면을 벗어나면 다시 볼 수 없어요.</span></li>
-    <li><b>Edit restrictions</b> 에서 <b>Enable Futures</b> 를 켜요. <b>Enable Withdrawals(출금)</b> 는 반드시 <b>끈 채로</b> 둬요.</li>
+    <li><b>Edit restrictions</b> → IP access restrictions 에서 <b>Restrict access to trusted IPs only</b> 를 고르고 <b>위의 서버 IP</b> 를 넣어요.</li>
+    <li>그다음 <b>Enable Futures</b> 를 켜요. <b>Enable Withdrawals(출금)</b> 는 반드시 <b>끈 채로</b> 둬요.</li>
     <li>선물 포지션 모드는 <b>단방향(One-way)</b>, 선물 지갑에 <b>USDT</b> 가 있어야 해요.</li>
     <li>KBTC 에서 <b>실계좌</b> 선택 → 위험 안내 동의 → <b>연결하기</b> → <b>퀀트 트레이딩 시작</b>.</li>
   </ol>
-  <div class="note">• <b>진짜 돈</b>이 움직여요. 처음엔 소액으로 시작하세요.<br>• 출금 권한이 켜진 키는 KBTC 가 연결을 막아요.<br>• IP 제한을 걸었다면 KBTC 서버 IP 가 허용돼 있어야 해요. 모르면 IP 제한 없이 두되 출금은 꼭 끄세요.</div>
+  <div class="note">• <b>진짜 돈</b>이 움직여요. 처음엔 소액으로 시작하세요.<br>• 출금 권한이 켜진 키는 KBTC 가 연결을 막아요.<br>• 바이낸스는 선물 권한을 켜려면 <b>IP 제한(Restrict access to trusted IPs only)</b>이 필수예요. KBTC 서버 IP 를 넣어야 해요. (IP 없이 두면 바이낸스가 키를 지워요)</div>
   <a class="linkbtn" href="https://www.binance.com/en/my/settings/api-management" target="_blank" rel="noopener">바이낸스 API 관리 열기 ↗</a>
   </div>
   <div data-ex="okx" data-m="live" style="display:none">
+  <div class="ipbox"><span class="muted">Trusted IP 에<br>넣을 주소<br><small>(전부 넣기)</small></span><b class="srvIp">확인 중…</b><button class="ipcopy">복사</button></div>
   <ol class="steps">
     <li><b>okx.com</b> 에 로그인해요. <b>모의 거래가 아닌 실거래 화면</b>인지 확인해요.</li>
     <li>오른쪽 위 <b>사람 아이콘 → API</b> 에서 <b>API 키 만들기</b>를 눌러요.</li>
     <li>이름(예: <b>KBTC</b>)과 <b>Passphrase</b> 를 정해요. KBTC 에도 똑같이 넣어야 해요.</li>
     <li>권한은 <b>읽기</b>와 <b>거래(Trade)</b> 만 체크해요. <b>출금(Withdraw)은 체크하지 마세요.</b></li>
+    <li>Trade 의 Markets 는 <b>Perpetual</b>, Crypto 에 <b>BTC</b> 가 있는지 확인해요.</li>
+    <li>Security 의 <b>Trusted IP addresses</b> 를 켜고 <b>위의 서버 IP</b> 를 넣어요. (IP 없이 만든 거래용 키는 14일 뒤 만료돼요)</li>
     <li><b>API Key · Secret Key · Passphrase</b> 를 KBTC 칸에 넣어요.</li>
     <li>설정에서 <b>계정 모드</b>는 <b>선물 모드(Spot and futures)</b> 이상, <b>포지션 모드</b>는 <b>단방향(One-way)</b>, 트레이딩 계정에 <b>USDT</b> 가 있어야 해요.</li>
     <li>KBTC 에서 <b>실계좌</b> 선택 → 위험 안내 동의 → <b>연결하기</b> → <b>퀀트 트레이딩 시작</b>.</li>
@@ -565,6 +581,7 @@
   <a class="linkbtn" href="https://www.okx.com/account/my-api" target="_blank" rel="noopener">OKX API 관리 열기 ↗</a>
   </div>
   <div data-ex="gate" data-m="live" style="display:none">
+  <div class="ipbox"><span class="muted">Trusted IP 에<br>넣을 주소<br><small>(전부 넣기)</small></span><b class="srvIp">확인 중…</b><button class="ipcopy">복사</button></div>
   <ol class="steps">
     <li><b>gate.com</b> 에 로그인해요. (TestNet 이 아닌 실제 사이트)</li>
     <li>오른쪽 위 <b>사람 아이콘 → API 관리(API Keys)</b> 에서 <b>Create API Key</b> 를 눌러요.</li>
@@ -600,7 +617,16 @@ const EX = {exLogin: "binance", exSheet: "binance", exHelp: "binance"};
 const MD = {mdLogin: "demo", mdSheet: "demo", mdHelp: "demo"};
 const DEMO_NAME = {binance: "Demo", okx: "모의거래", gate: "TestNet"};
 const modeLabel = (ex, m) => m === "live" ? "실계좌" : DEMO_NAME[ex];
+let SRVIP = null;
+async function loadIp(){
+  if (SRVIP) return;
+  try { const r = await fetch("/api/ip"); SRVIP = await r.json(); } catch(e){ SRVIP = {ip: ""}; }
+  document.querySelectorAll(".srvIp").forEach(b => b.innerHTML = (SRVIP.ips || []).join("<br>") || "서버 고정 IP 준비 중");
+  document.querySelectorAll(".ipcopy").forEach(b => { b.style.display = SRVIP.ip ? "" : "none";
+    b.onclick = () => navigator.clipboard.writeText(SRVIP.ip).then(() => toast(`IP ${SRVIP.ips.length}개 복사했어요 (띄어쓰기로 구분)`), () => toast(SRVIP.ip)); });
+}
 function showHelp(){
+  if (MD.mdHelp === "live") loadIp();
   const x = EX.exHelp, m = MD.mdHelp;
   document.querySelectorAll("#helpSheet [data-ex]").forEach(d => d.style.display = d.dataset.ex === x && d.dataset.m === m ? "" : "none");
   document.querySelector("#helpSheet .exName").textContent = EXN[x];
@@ -648,6 +674,16 @@ document.querySelectorAll("[data-help]").forEach(b => b.onclick = () => {
   const md = $("app").style.display === "none" ? MD.mdLogin : MD.mdSheet;
   closeSheets(); pickEx("exHelp", from); pickMode("mdHelp", md); $("helpSheet").classList.add("open"); });
 $("apiBtn").onclick = () => $("apiSheet").classList.add("open");
+$("tgLink").onclick = async () => {
+  try { const {url} = await api("/api/tg_link", {});
+        $("tgOpen").href = url; $("tgOpen").style.display = "block"; $("tgNote").style.display = "block"; $("tgLink").style.display = "none"; }
+  catch(e){ toast("실패: " + e.message); }
+};
+$("tgOpen").onclick = () => setTimeout(() => { $("tgOpen").style.display = "none"; $("tgLink").style.display = "block"; }, 1500);
+$("tgUnlink").onclick = async () => {
+  if (!confirm("이 계정의 텔레그램 알림을 끊을까요? (자동매매는 그대로)")) return;
+  try { render(await api("/api/tg_unlink", {})); toast("텔레그램 연결을 끊었어요"); } catch(e){ toast("실패: " + e.message); }
+};
 $("mode").onclick = async () => {
   $("acctList").innerHTML = '<div class="muted" style="padding:10px 0">불러오는 중…</div>';
   $("acctSheet").classList.add("open");
@@ -758,6 +794,11 @@ function render(s){
   if (!draft) setDraft({weight: s.settings.weight, leverage: s.settings.leverage, persona: s.settings.persona}, false);
   $("pause").textContent = s.paused ? "퀀트 트레이딩 시작" : "중지"; $("pause").className = "pill " + (s.paused ? "green" : "red");
   $("keyHint").textContent = s.key_hint || "—";
+  const tg = s.tg || {};
+  $("tgBox").style.display = tg.available ? "" : "none";
+  $("tgState").textContent = tg.linked ? "연결됨 ✓" : "연결 안 됨";
+  $("tgUnlink").style.display = tg.linked && !s.owner ? "block" : "none";
+  if ($("tgOpen").style.display === "none") $("tgLink").textContent = tg.linked ? "다른 텔레그램으로 다시 연결" : "텔레그램 연결";
   if (s.account_name) $("acctName").textContent = s.account_name + " · USDT 무기한 선물";
   renderTPSL(s);
   if (!render._hist) { render._hist = true; loadAnSummary(); loadEquity(); setInterval(loadEquity, 120000); setTimeout(loadRealized, 1500); setInterval(loadRealized, 60000); }

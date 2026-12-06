@@ -1,11 +1,15 @@
-"""KBTC 텔레그램 봇 (서버 주인 전용).
+"""KBTC 텔레그램 봇 (서버 주인 + 앱에서 텔레그램 연결한 사용자).
+
+- 사용자는 앱 → API → [텔레그램 연결] 로 받은 1회용 링크(t.me/<봇>?start=<코드>, 10분)를 눌러 계정을 이 채팅에 묶는다
+- 한 채팅에 계정 여러 개 가능 (예: OKX 실계좌 + OKX DEMO). 명령은 '지금 계정'에 적용, /accounts 로 바꾼다
+- 모든 답장·알림 머리에 '🔴 LIVE · OKX' / '🧪 DEMO · OKX' 를 붙여 어느 계정인지 구별
 
 - 시작 시 명령 메뉴·소개 문구를 텔레그램에 등록 (/ 누르면 메뉴가 뜸)
 - /start, /help: 사용법 안내 + 버튼 패널
 - 버튼(인라인 키보드)으로 상태·신호·포지션·설정·중지/시작·백테스트
 - 명령: /status /signal /position /settings /pause /resume /weight 20 /lev 5 /persona 테토 /backtest /app /users
 - /brief: 포지션 브리핑 일정 (몇 시간마다 or 정해진 시각). state.json overrides.brief 에 저장
-TELEGRAM_CHAT_ID 가 비어 있으면 /start 보낸 채팅의 ID 를 알려준다. 다른 채팅은 무시.
+TELEGRAM_CHAT_ID 가 비어 있으면 /start 보낸 채팅의 ID 를 알려준다. 연결 안 된 채팅에는 연결 방법만 안내.
 """
 from __future__ import annotations
 
@@ -17,7 +21,10 @@ import time
 import urllib.parse
 import urllib.request
 
+import secrets
+
 import kbtc_bot as bot
+import users
 import web
 
 # 앱 주소: APP_URL 변수 > Railway 공개 도메인 자동 감지 > 없음
@@ -31,6 +38,7 @@ COMMANDS = [
     ("brief", "⏰ 포지션 브리핑 일정"),
     ("pause", "⏸ 퀀트 트레이딩 중지"),
     ("resume", "▶️ 퀀트 트레이딩 시작"),
+    ("accounts", "🔀 계정 이동 (DEMO / LIVE)"),
     ("backtest", "📉 배율별 백테스트 요약"),
     ("app", "📱 앱(대시보드) 열기"),
     ("help", "❓ 사용법"),
@@ -66,8 +74,13 @@ HELP = """🇰🇷 KBTC 사용법
 /weight 20  비중 20%로
 /lev 5  배율 5배로
 /persona 테토  말투 (에겐/테토)
+/accounts  계정 이동 (계정이 여러 개일 때)
+/unlink  지금 계정을 이 채팅에서 끊기
 /backtest  배율별 백테스트
 /app  앱 열기
+
+🔀 계정이 여러 개면 모든 메시지 맨 위에 🔴 LIVE · OKX / 🧪 DEMO · OKX 처럼 어느 계정인지 나와요.
+계정 추가: 앱 → API → [텔레그램 연결]
 
 💡 추천: 비중 30%면 배율 3~5배. (10배 이상은 과거에 계좌가 -95% 넘게 빠졌어요)"""
 
@@ -79,25 +92,43 @@ def _api(token, method, payload=None, timeout=15):
     return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
 
 
-def panel(ctx):
+def _cb(ctx, data):
+    return f"{data}|{ctx.uid}"   # 버튼이 어느 계정 것인지 (64바이트 이내)
+
+
+def head(ctx):
+    return users.tag(ctx.cfg)
+
+
+def panel(ctx, many=False):
     paused = ctx.st.get("paused")
-    return {"inline_keyboard": [
-        [{"text": "📊 상태", "callback_data": "status"}, {"text": "📈 신호", "callback_data": "signal"},
-         {"text": "💼 포지션", "callback_data": "position"}],
-        [{"text": "▶️ 퀀트 트레이딩 시작" if paused else "⏸ 중지", "callback_data": "resume" if paused else "pause"},
-         {"text": "⚙️ 설정", "callback_data": "settings"}, {"text": "⏰ 브리핑", "callback_data": "brief"}],
-        [{"text": "📉 백테스트", "callback_data": "backtest"}] + ([{"text": "📱 앱 열기", "url": APP_URL}] if APP_URL else []),
-    ]}
+    c = lambda d: _cb(ctx, d)
+    rows = [
+        [{"text": "📊 상태", "callback_data": c("status")}, {"text": "📈 신호", "callback_data": c("signal")},
+         {"text": "💼 포지션", "callback_data": c("position")}],
+        [{"text": "▶️ 퀀트 트레이딩 시작" if paused else "⏸ 중지", "callback_data": c("resume" if paused else "pause")},
+         {"text": "⚙️ 설정", "callback_data": c("settings")}, {"text": "⏰ 브리핑", "callback_data": c("brief")}],
+        [{"text": "📉 백테스트", "callback_data": c("backtest")}] + ([{"text": "📱 앱 열기", "url": APP_URL}] if APP_URL else []),
+    ]
+    if many:
+        rows.insert(0, [{"text": f"🔀 계정 이동  (지금: {head(ctx)})", "callback_data": c("accounts")}])
+    return {"inline_keyboard": rows}
+
+
+def accounts_kb(accs, cur):
+    return {"inline_keyboard": [[{"text": ("✅ " if a.uid == cur.uid else "") + head(a) + f"  ·  키 …{a.cfg['key'][-4:]}"
+                                  + ("  ·  ⏸" if a.st.get("paused") else "  ·  ▶️"),
+                                  "callback_data": f"use:{a.uid}"}] for a in accs]}
 
 
 def settings_kb(ctx):
     w, lev, p = float(ctx.cfg["weight"]), ctx.cfg["leverage"], ctx.cfg["persona"]
     mark = lambda ok, t: ("✅ " if ok else "") + t
     return {"inline_keyboard": [
-        [{"text": mark(w == v, f"비중 {v:g}%"), "callback_data": f"w:{v:g}"} for v in (10, 20, 30, 50)],
-        [{"text": mark(lev == v, f"{v}배"), "callback_data": f"l:{v}"} for v in (1, 3, 5, 10)],
-        [{"text": mark(p == v, v), "callback_data": f"p:{v}"} for v in ("에겐", "테토")],
-        [{"text": "← 메뉴", "callback_data": "menu"}],
+        [{"text": mark(w == v, f"비중 {v:g}%"), "callback_data": _cb(ctx, f"w:{v:g}")} for v in (10, 20, 30, 50)],
+        [{"text": mark(lev == v, f"{v}배"), "callback_data": _cb(ctx, f"l:{v}")} for v in (1, 3, 5, 10)],
+        [{"text": mark(p == v, v), "callback_data": _cb(ctx, f"p:{v}")} for v in ("에겐", "테토")],
+        [{"text": "← 메뉴", "callback_data": _cb(ctx, "menu")}],
     ]}
 
 
@@ -253,30 +284,79 @@ def text_brief(ctx):
 def brief_kb(ctx):
     b = brief_cfg(ctx)
     mark = lambda ok, t: ("✅ " if ok else "") + t
-    every = [{"text": mark(b.get("mode") == "every" and b.get("hours") == n, f"{n}시간"), "callback_data": f"b:{n}h"} for n in EVERY]
+    every = [{"text": mark(b.get("mode") == "every" and b.get("hours") == n, f"{n}시간"), "callback_data": _cb(ctx, f"b:{n}h")} for n in EVERY]
     return {"inline_keyboard": [every[:3], every[3:],
-                                [{"text": mark(b.get("mode") == "at" and b.get("times") == ["09:00", "21:00"], "09·21시"), "callback_data": "b:9 21"},
-                                 {"text": mark(b.get("mode") == "off", "끄기"), "callback_data": "b:off"}],
-                                [{"text": "← 메뉴", "callback_data": "menu"}]]}
+                                [{"text": mark(b.get("mode") == "at" and b.get("times") == ["09:00", "21:00"], "09·21시"), "callback_data": _cb(ctx, "b:9 21")},
+                                 {"text": mark(b.get("mode") == "off", "끄기"), "callback_data": _cb(ctx, "b:off")}],
+                                [{"text": "← 메뉴", "callback_data": _cb(ctx, "menu")}]]}
 
 
-def brief_loop(ctx):
-    """정해진 시각(분 단위)에 /status 와 같은 내용을 보낸다. 같은 분에 두 번 안 보내게 state 에 기록."""
-    tg = ctx.tg
+def brief_loop(store):
+    """텔레그램 연결된 계정마다, 정해진 시각(분 단위)에 /status 와 같은 내용을 보낸다. 같은 분에 두 번 안 보내게 state 에 기록."""
     while True:
-        try:
-            slots = brief_slots(brief_cfg(ctx))
-            now = time.localtime()
-            hm, key = time.strftime("%H:%M", now), time.strftime("%Y-%m-%d %H:%M", now)
-            if hm in slots and ctx.st.get("brief_last") != key:
-                with bot.LOCK:
-                    ctx.st["brief_last"] = key
-                bot.save_state(ctx.st)
-                _api(tg.token, "sendMessage", {"chat_id": tg.chat, "text": "⏰ 정기 브리핑\n\n" + text_status(ctx),
-                                               "reply_markup": panel(ctx)})
-        except Exception as e:
-            bot.log(f"정기 브리핑 실패: {e}")
+        for ctx in store.all():
+            tg = ctx.tg
+            if not (tg.token and tg.chat):
+                continue
+            try:
+                slots = brief_slots(brief_cfg(ctx))
+                now = time.localtime()
+                hm, key = time.strftime("%H:%M", now), time.strftime("%Y-%m-%d %H:%M", now)
+                if hm in slots and ctx.st.get("brief_last") != key:
+                    with bot.LOCK:
+                        ctx.st["brief_last"] = key
+                    bot.save_state(ctx.st)
+                    many = len(store.chat_accounts(tg.chat)) > 1
+                    _api(tg.token, "sendMessage", {"chat_id": tg.chat, "text": f"{head(ctx)}\n⏰ 정기 브리핑\n\n" + text_status(ctx),
+                                                   "reply_markup": panel(ctx, many)})
+            except Exception as e:
+                bot.log(f"[{ctx.uid}] 정기 브리핑 실패: {e}")
         time.sleep(15)
+
+
+# ───────────────────────── 계정 연결 · 지금 계정 ─────────────────────────
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+BOT_NAME = ""
+LINKS: dict = {}            # 1회용 코드 → (uid, 만료시각)
+ACTIVE_FILE = os.path.join(users.BASE, "tg_active.json")
+try:
+    ACTIVE = json.load(open(ACTIVE_FILE))   # 채팅 → 지금 계정 uid
+except Exception:
+    ACTIVE = {}
+
+
+def bot_name():
+    global BOT_NAME
+    if not BOT_NAME and TOKEN:
+        BOT_NAME = _api(TOKEN, "getMe")["result"]["username"]
+    return BOT_NAME
+
+
+def make_link(ctx):
+    """앱의 [텔레그램 연결] → 10분짜리 1회용 링크."""
+    if not TOKEN:
+        raise ValueError("서버에 텔레그램 봇이 설정돼 있지 않아요.")
+    now = time.time()
+    for k in [k for k, (_, exp) in LINKS.items() if exp < now]:
+        LINKS.pop(k, None)
+    code = secrets.token_urlsafe(18)
+    LINKS[code] = (ctx.uid, now + 600)
+    return f"https://t.me/{bot_name()}?start={code}"
+
+
+def set_active(chat, uid):
+    ACTIVE[str(chat)] = uid
+    try:
+        with open(ACTIVE_FILE, "w") as f:
+            json.dump(ACTIVE, f)
+    except OSError as e:
+        bot.log(f"텔레그램 지금 계정 저장 실패: {e}")
+
+
+def current(store, chat, accs, uid=None):
+    """버튼에 적힌 계정 > 이 채팅의 지금 계정 > 첫 계정"""
+    by = {a.uid: a for a in accs}
+    return by.get(uid) or by.get(ACTIVE.get(str(chat))) or accs[0]
 
 
 def setup(token):
@@ -291,22 +371,19 @@ def setup(token):
 
 
 def loop(store):
-    ctx = store.get(store.owner_uid)
-    tg = ctx.tg
-    if not tg.token:
+    if not TOKEN:
         return
-    setup(tg.token)
-    if tg.chat:
-        threading.Thread(target=brief_loop, args=(ctx,), daemon=True).start()
+    setup(TOKEN)
+    threading.Thread(target=brief_loop, args=(store,), daemon=True).start()
     offset = 0
     while True:
         try:
-            res = _api(tg.token, "getUpdates", {"timeout": 50, "offset": offset,
-                                                "allowed_updates": ["message", "callback_query"]}, timeout=60)
+            res = _api(TOKEN, "getUpdates", {"timeout": 50, "offset": offset,
+                                             "allowed_updates": ["message", "callback_query"]}, timeout=60)
             for u in res.get("result", []):
                 offset = u["update_id"] + 1
                 try:
-                    handle(store, ctx, tg, u)
+                    handle(store, u)
                 except Exception as e:
                     bot.log(f"텔레그램 처리 오류: {e}")
         except Exception as e:
@@ -314,68 +391,107 @@ def loop(store):
             time.sleep(10)
 
 
-def handle(store, ctx, tg, u):
+def handle(store, u):
     cq = u.get("callback_query")
     msg = (cq or {}).get("message") or u.get("message") or {}
     chat = str(msg.get("chat", {}).get("id", ""))
-    send = lambda text, kb=None: _api(tg.token, "sendMessage", {"chat_id": chat, "text": text, **({"reply_markup": kb} if kb else {})})
-    if not tg.chat:
-        bot.log(f"텔레그램 chat id = {chat} (TELEGRAM_CHAT_ID 로 설정하세요)")
-        send(f"이 채팅의 ID는 {chat} 입니다. 서버 변수 TELEGRAM_CHAT_ID 에 넣어 주세요.")
-        return
-    if chat != str(tg.chat):
-        return  # 주인 채팅 외에는 무시
+    send = lambda text, kb=None: _api(TOKEN, "sendMessage", {"chat_id": chat, "text": text, **({"reply_markup": kb} if kb else {})})
+    text = "" if cq else (msg.get("text") or "").strip()
     if cq:
-        _api(tg.token, "answerCallbackQuery", {"callback_query_id": cq["id"]})
-        cmd, args = cq.get("data", ""), []
-        if cmd.startswith("b:"):  # 브리핑 일정 버튼
-            try:
-                set_brief(ctx, parse_brief([cmd[2:]]))
-            except Exception as e:
-                send(f"실패: {e}")
-            _api(tg.token, "editMessageText", {"chat_id": chat, "message_id": msg["message_id"],
-                                               "text": text_brief(ctx), "reply_markup": brief_kb(ctx)})
+        _api(TOKEN, "answerCallbackQuery", {"callback_query_id": cq["id"]})
+
+    # ── 앱에서 받은 1회용 링크로 계정 연결: /start <코드> ──
+    parts = text.split()
+    if len(parts) == 2 and parts[0].split("@")[0].lower() == "/start":
+        uid, exp = LINKS.pop(parts[1], (None, 0))
+        ctx = store.get(uid) if uid and exp > time.time() else None
+        if not ctx:
+            send("⚠️ 연결 링크가 만료됐거나 이미 쓰였어요.\nKBTC 앱 → API → [텔레그램 연결] 을 다시 눌러 주세요.")
             return
-        if ":" in cmd:  # 설정 버튼
-            k, v = cmd.split(":", 1)
+        store.link_tg(ctx, chat)
+        set_active(chat, ctx.uid)
+        accs = store.chat_accounts(chat)
+        bot.log(f"텔레그램 연결 {ctx.uid} · {users.label(ctx.cfg)} (이 채팅 계정 {len(accs)}개)")
+        send(f"✅ 텔레그램 연결 완료\n{head(ctx)}  ·  키 {ctx.cfg['key'][:6]}…{ctx.cfg['key'][-4:]}\n\n"
+             "이 계정의 진입·청산 알림이 여기로 와요." + ("\n계정이 여러 개라 메시지 맨 위에 어느 계정인지 표시돼요." if len(accs) > 1 else "")
+             + "\n/help 로 사용법을 볼 수 있어요.", panel(ctx, len(accs) > 1))
+        return
+
+    accs = store.chat_accounts(chat)
+    if not accs:
+        owner = store.get(store.owner_uid)
+        if not owner.tg.chat and not os.getenv("TELEGRAM_CHAT_ID") and text.startswith("/start"):
+            bot.log(f"텔레그램 chat id = {chat} (TELEGRAM_CHAT_ID 로 설정하세요)")
+        send("👋 KBTC 봇이에요.\n\n계정을 연결하려면 KBTC 앱 → API → [텔레그램 연결] 을 누르세요.\n"
+             "링크를 누르면 이 채팅에 계정이 연결되고, 진입·청산 알림이 와요.",
+             {"inline_keyboard": [[{"text": "📱 KBTC 앱 열기", "url": APP_URL}]]} if APP_URL else None)
+        return
+
+    data, _, cb_uid = (cq.get("data", "") if cq else "").partition("|")
+    ctx = current(store, chat, accs, cb_uid or None)
+    many = len(accs) > 1
+    h = head(ctx)
+    sendc = lambda t, kb=None: send(f"{h}\n{t}", kb)
+    edit = lambda t, kb: _api(TOKEN, "editMessageText", {"chat_id": chat, "message_id": msg["message_id"],
+                                                         "text": f"{h}\n{t}", "reply_markup": kb})
+    if cq:
+        if data.startswith("use:"):  # 계정 이동
+            nxt = current(store, chat, accs, data[4:])
+            set_active(chat, nxt.uid)
+            send(f"🔀 지금 계정: {head(nxt)}\n이제 명령·버튼은 이 계정에 적용돼요.", panel(nxt, many))
+            return
+        if data.startswith("b:"):  # 브리핑 일정 버튼
+            try:
+                set_brief(ctx, parse_brief([data[2:]]))
+            except Exception as e:
+                sendc(f"실패: {e}")
+            edit(text_brief(ctx), brief_kb(ctx))
+            return
+        if ":" in data:  # 설정 버튼
+            k, v = data.split(":", 1)
             try:
                 web.change(ctx, **{{"w": "weight", "l": "leverage", "p": "persona"}[k]: v}, via="텔레그램")
             except Exception as e:
-                send(f"실패: {e}")
-            _api(tg.token, "editMessageText", {"chat_id": chat, "message_id": msg["message_id"],
-                                               "text": text_settings(ctx), "reply_markup": settings_kb(ctx)})
+                sendc(f"실패: {e}")
+            edit(text_settings(ctx), settings_kb(ctx))
             return
-        cmd = "/" + cmd
+        cmd, args = "/" + data, []
     else:
-        text = (msg.get("text") or "").strip()
         if not text.startswith("/"):
-            send("버튼이나 명령어로 말해 주세요 👇", panel(ctx))
+            sendc("버튼이나 명령어로 말해 주세요 👇", panel(ctx, many))
             return
         cmd, *args = text.split()
         cmd = cmd.split("@")[0].lower()
     try:
         if cmd in ("/start", "/help", "/menu"):
-            send(HELP if cmd != "/menu" else "무엇을 볼까요?", panel(ctx))
+            sendc(HELP if cmd != "/menu" else "무엇을 볼까요?", panel(ctx, many))
+        elif cmd == "/accounts":
+            send("🔀 계정 이동\n볼 계정을 고르세요. 다른 계정의 자동매매와 알림은 그대로 계속돼요.\n"
+                 "계정 추가: KBTC 앱 → API → [텔레그램 연결]", accounts_kb(accs, ctx))
+        elif cmd == "/unlink":
+            store.unlink_tg(ctx)
+            ACTIVE.pop(chat, None)
+            send(f"🔌 {h}\n이 계정을 이 채팅에서 끊었어요. 알림이 더 오지 않아요. (자동매매는 그대로)")
         elif cmd == "/status":
-            send(text_status(ctx), panel(ctx))
+            sendc(text_status(ctx), panel(ctx, many))
         elif cmd == "/signal":
-            send(text_signal(ctx), panel(ctx))
+            send(text_signal(ctx), panel(ctx, many))
         elif cmd == "/position":
-            send(text_position(ctx), panel(ctx))
+            sendc(text_position(ctx), panel(ctx, many))
         elif cmd == "/settings":
-            send(text_settings(ctx), settings_kb(ctx))
+            sendc(text_settings(ctx), settings_kb(ctx))
         elif cmd == "/brief" and args:
             b = parse_brief(args)
             set_brief(ctx, b)
-            send(f"⏰ 브리핑 일정: {brief_desc(b)}", panel(ctx))
+            sendc(f"⏰ 브리핑 일정: {brief_desc(b)}", panel(ctx, many))
         elif cmd == "/brief":
-            send(text_brief(ctx), brief_kb(ctx))
+            sendc(text_brief(ctx), brief_kb(ctx))
         elif cmd == "/pause":
             web.pause(ctx, True, "텔레그램")
-            send("⏸ 퀀트 트레이딩을 멈췄어요. 열린 포지션은 그대로예요.", panel(ctx))
+            sendc("⏸ 퀀트 트레이딩을 멈췄어요. 열린 포지션은 그대로예요.", panel(ctx, many))
         elif cmd == "/resume":
             web.pause(ctx, False, "텔레그램")
-            send("▶️ 퀀트 트레이딩 시작! 매일 09:00 일봉 마감 직후 판단해요.", panel(ctx))
+            sendc("▶️ 퀀트 트레이딩 시작! 매일 09:00 일봉 마감 직후 판단해요.", panel(ctx, many))
         elif cmd == "/weight" and args:
             web.change(ctx, weight=args[0].rstrip("%"), via="텔레그램")
         elif cmd == "/lev" and args:
@@ -383,17 +499,19 @@ def handle(store, ctx, tg, u):
         elif cmd == "/persona" and args:
             web.change(ctx, persona=args[0], via="텔레그램")
         elif cmd == "/backtest":
-            send(text_backtest(ctx), panel(ctx))
+            send(text_backtest(ctx), panel(ctx, many))
         elif cmd == "/app" and not APP_URL:
             send("앱 주소가 설정되지 않았어요. 서버 변수 APP_URL 에 대시보드 주소를 넣어 주세요.")
         elif cmd == "/app":
             send(f"📱 KBTC 앱: {APP_URL}\n폰에서 열고 '홈 화면에 추가'하면 앱처럼 쓸 수 있어요.",
                  {"inline_keyboard": [[{"text": "📱 앱 열기", "url": APP_URL}]]})
-        elif cmd == "/users":
+        elif cmd == "/users" and any(a.owner for a in accs):
             n = len(store.all()) - 1
             on = sum(1 for c in store.all() if not c.owner and not c.st.get("paused"))
-            send(f"👥 앱 사용자 {n}명 · 자동매매 중 {on}명")
+            tgn = sum(1 for c in store.all() if not c.owner and c.tg.token and c.tg.chat)
+            live = sum(1 for c in store.all() if not c.owner and c.cfg["mode"] == "live")
+            send(f"👥 앱 사용자 {n}명 · 자동매매 중 {on}명 · 실계좌 {live}명 · 텔레그램 연결 {tgn}명")
         else:
-            send("모르는 명령이에요. /help 를 눌러 보세요.", panel(ctx))
+            sendc("모르는 명령이에요. /help 를 눌러 보세요.", panel(ctx, many))
     except Exception as e:
-        send(f"⚠️ 실패: {e}")
+        sendc(f"⚠️ 실패: {e}")

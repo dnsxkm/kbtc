@@ -254,6 +254,7 @@ class Telegram:
     def __init__(self, cfg, st=None):
         self.token, self.chat = cfg["tg_token"], cfg["tg_chat"]
         self.st = st if st is not None else {}
+        self.label = ""  # 'OKX (DEMO)' 같은 계정 이름. 한 채팅에 계정이 여럿일 수 있어 알림 머리에 붙인다
 
     def send(self, text, notify=True):
         log(text.replace("\n", " | "))
@@ -263,6 +264,8 @@ class Telegram:
             del ev[:-40]
         if not notify or not self.token or not self.chat:
             return
+        if self.label:
+            text = (f"[KBTC · {self.label}]" + text[6:]) if text.startswith("[KBTC]") else f"[{self.label}]\n{text}"
         try:
             data = urllib.parse.urlencode({"chat_id": self.chat, "text": text}).encode()
             urllib.request.urlopen(urllib.request.Request(
