@@ -398,6 +398,11 @@ def build(d, levels):
         logo=tk.Canvas(header,bg=BG,highlightthickness=0,height=38,width=330)
         logo.pack(side="left")
         draw_logo(logo)
+    # 계정 배지: DEMO · Binance ▾ / LIVE · OKX ▾ → 누르면 계정 이동 메뉴
+    d.acct_btn=tk.Label(header,text="계정 연결 ▾",bg="#2a2d34",fg=MUTED,cursor="hand2",padx=12,pady=4,
+                        font=("Malgun Gothic",11,"bold"))
+    d.acct_btn.pack(side="left",padx=(14,0))
+    d.acct_btn.bind("<Button-1>",lambda e: d.account_menu())
     d.chg_lbl=label(header,"",11,MUTED,BG)
     d.chg_lbl.pack(side="right")
     d.price_lbl=label(header,"—",19,INK,BG)
@@ -508,15 +513,20 @@ def build(d, levels):
     q=tk.Label(head,text=" ? ",bg="#2a2c31",fg=GOLD,cursor="hand2",font=("Malgun Gothic",12,"bold"))
     q.pack(side="right",padx=(0,6))
     q.bind("<Button-1>",lambda e: api_help(root))
-    label(api,"바이낸스 키로 서버 연결 · Demo 또는 Live(실계좌)",9,MUTED).pack(fill="x",pady=(2,4))
+    label(api,"계정 추가 · Binance/OKX/Gate · Demo 또는 Live",9,MUTED).pack(fill="x",pady=(2,4))
+    d.exch_box=field("거래소",d.exch,["Binance","OKX","Gate"],parent=api)
     d.select=field("계좌 환경",d.mode,["Demo","Live"],parent=api)
     d.key=field("API Key",secret=True,parent=api)
     d.secret=field("Secret Key",secret=True,parent=api)
-    Pill(api,"계좌 연결 · 조회",d.connect,"#2a2c31","#3a3d44").pack(fill="x",pady=(12,0))
+    d.pp=field("Passphrase (OKX만)",secret=True,parent=api)
+    Pill(api,"계정 추가 · 연결",d.connect,"#2a2c31","#3a3d44").pack(fill="x",pady=(12,0))
+    sw=tk.Label(api,text="⇄ 계정 이동",bg=PANEL,fg=GOLD,cursor="hand2",font=("Malgun Gothic",10,"bold"))
+    sw.pack(anchor="w",pady=(10,0))
+    sw.bind("<Button-1>",lambda e: d.account_menu(sw))
     how=tk.Label(api,text="? API 키 만드는 법",bg=PANEL,fg=GOLD,cursor="hand2",font=("Malgun Gothic",10,"bold"))
-    how.pack(anchor="w",pady=(10,0))
+    how.pack(anchor="w",pady=(6,0))
     how.bind("<Button-1>",lambda e: api_help(root))
-    tk.Label(api,text="폰 앱과 같은 KBTC 서버에 연결돼요.\n같은 키 = 같은 계정 · 설정 · 매매.\n키는 서버에 암호화 저장, 이 맥엔\n로그인만 기억해요 (다시 안 넣어도 됨).",bg=PANEL,fg=MUTED,
+    tk.Label(api,text="폰 앱과 같은 KBTC 서버에 연결돼요.\n같은 키 = 같은 계정 · 설정 · 매매.\n여러 계정을 추가하고 위쪽 배지로 이동.\n키는 서버에 암호화 저장, 이 맥엔\n로그인만 기억해요 (다시 안 넣어도 됨).",bg=PANEL,fg=MUTED,
              justify="left",anchor="w",font=("Malgun Gothic",9)).pack(fill="x",pady=(6,0))
     toggle_api(True)
     # ── TRADE 칸 ──

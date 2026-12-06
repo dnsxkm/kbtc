@@ -16,7 +16,9 @@
         --mint:#88e6c4;--gold:#ffc56b;--up:#3ecf7a;--down:#ff5f7e;--green:#25a750;--red:#d6455d}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
-       padding:max(12px,env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom))}
+       padding:calc(env(safe-area-inset-top) + 22px) 14px calc(24px + env(safe-area-inset-bottom))}
+  body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top);background:var(--bg);z-index:9}
+  header .badge{padding:8px 12px} header .apibtn{padding:8px 14px}
   .wrap{max-width:560px;margin:0 auto}
   header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
   header img{height:30px;max-width:62vw;object-fit:contain;object-position:left}
@@ -140,7 +142,7 @@
   #pix.talk .mouth{animation:talk .22s steps(1) infinite} #pix .eye{animation:blink 4.2s infinite}
   @keyframes talk{50%{transform:scaleY(2.2)}} @keyframes blink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
   @keyframes bob{50%{transform:translateY(1.5px)}}
-  .an{position:fixed;inset:0;background:var(--bg);z-index:8;overflow-y:auto;display:none;padding:max(10px,env(safe-area-inset-top)) 14px 40px}
+  .an{position:fixed;inset:0;background:var(--bg);z-index:8;overflow-y:auto;display:none;padding:calc(env(safe-area-inset-top) + 20px) 14px 40px}
   .an.on{display:block} .an .wrap2{max-width:560px;margin:0 auto}
   .anh{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px} .anh b{font-size:17px}
   .anh .icon{font-size:26px;width:32px}

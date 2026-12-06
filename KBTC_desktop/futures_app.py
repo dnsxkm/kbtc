@@ -74,6 +74,7 @@ class Desk:
         self.eth_1h, self.majors = [], []
         self.toggle_api = lambda show=None: None
         self.mode = tk.StringVar(value="Demo")
+        self.exch = tk.StringVar(value="Binance")
         self.acct_mode, self.acct_name = "demo", "Binance Demo"
         self.level = tk.StringVar(value=LEVELS[0])
         self.persona = tk.StringVar(value="에겐")
@@ -245,6 +246,7 @@ class Desk:
             if isinstance(err,LoginRequired):
                 self.linked=False
                 self.state.set("서버 로그인 필요 · API 키로 다시 연결하세요")
+                self.acct_btn.configure(text="계정 연결 ▾",bg="#2a2d34",fg="#c9cbd1")
                 self.toggle_api(True)
             msg=f"서버 조회 실패 · {err}"
             if msg!=self.refresh_err:
@@ -254,6 +256,9 @@ class Desk:
         self.refresh_err=None
         self.acct_mode=(st.get("settings") or {}).get("mode","demo")
         self.acct_name=st.get("account_name") or "Binance Demo"
+        live=self.acct_mode=="live"
+        self.acct_btn.configure(text=f"{'LIVE' if live else 'DEMO'} · {st.get('exchange_name','Binance')} ▾",
+                                bg="#d6455d" if live else "#2a2d34",fg="#ffffff" if live else "#c9cbd1")
         if not self.linked:
             self.note(f"서버 연결됨 · {st.get('account_name') or st.get('exchange_name','Binance')} · 키 {st.get('key_hint','')} · 폰 앱과 같은 계정")
             self.root.after(1500,lambda: self.toggle_api(False))
@@ -388,6 +393,10 @@ class Desk:
                 return self.refresh()
             return self.note("API Key와 Secret Key를 넣어 주세요.")
         mode="live" if self.mode.get()=="Live" else "demo"
+        exchange=self.exch.get().lower()
+        pp=self.pp.get().strip()
+        if exchange=="okx" and not pp:
+            return self.note("OKX 는 API 키 만들 때 정한 Passphrase 도 넣어 주세요.")
         if mode=="live" and not messagebox.askyesno("실계좌 연결",
                 "실계좌는 진짜 돈으로 매매해요. 손실은 되돌릴 수 없고 레버리지 때문에 청산될 수 있어요.\n"
                 "API 키는 출금 권한을 끈 채로 만드세요 (켜져 있으면 연결이 거부돼요).\n처음엔 소액으로 확인하세요. 연결할까요?"):
@@ -396,23 +405,23 @@ class Desk:
         import threading
         def work():
             try:
-                st=self.server.connect(key,secret,mode,mode=="live"); err=None
+                st=self.server.connect(key,secret,mode,mode=="live",exchange,pp if exchange=="okx" else ""); err=None
             except Exception as e:
                 st,err=None,e
             def done():
                 if err is not None:
                     self.state.set("연결 실패")
                     return self.note(f"API 연결 실패 · {err}")
-                self.key.delete(0,"end"); self.secret.delete(0,"end")
+                self.key.delete(0,"end"); self.secret.delete(0,"end"); self.pp.delete(0,"end")
+                self.reset_view()
                 self.apply_state(st)
-                self.stats_at=0
                 self.refresh()
             self.root.after(0,done)
         threading.Thread(target=work,daemon=True).start()
 
     def set_running(self,running):
         self.running=running
-        for w in (self.select,self.strategy):
+        for w in (self.strategy,):
             w.configure(state="disabled" if running else "readonly")
         for w in (self.amount,self.lev_entry):
             w.configure(state="disabled" if running else "normal")
@@ -444,10 +453,71 @@ class Desk:
             return self.server.pause(False)
         self.call("시작",go,f"시작 요청 · 비중 {w:g}% · {lev}x")
 
-    def logout(self):
-        self.call("로그아웃",lambda: (self.server.logout(),{})[1],"이 맥에서 로그아웃 (서버 매매는 계속)")
+    # ───────── 계정 이동 (폰 앱과 같은 방식: 이 맥에 여러 계정) ─────────
+    def reset_view(self):
+        """다른 계정으로 바뀔 때 이전 계정의 기록·통계가 섞이지 않게 비운다."""
         self.linked=False
+        self.events_ready=False
+        self.server_bubble=None
+        self.stats_at=0
+        for t in self.tiles[1:]:
+            t.configure(text="—")
 
+    def account_menu(self,anchor=None):
+        anchor=anchor or self.acct_btn
+        if not self.server.logged_in:
+            self.toggle_api(True)
+            return self.note("먼저 API 키로 계정을 연결하세요.")
+        import threading
+        def work():
+            try:
+                rows,err=self.server.accounts(),None
+            except Exception as e:
+                rows,err=None,e
+            self.root.after(0,lambda: self.show_account_menu(anchor,rows,err))
+        threading.Thread(target=work,daemon=True).start()
+
+    def show_account_menu(self,anchor,rows,err):
+        if err is not None:
+            return self.note(f"계정 목록 실패 · {err}")
+        m=tk.Menu(self.root,tearoff=0)
+        for a in rows:
+            tag="LIVE" if a["mode"]=="live" else "DEMO"
+            text=f"{'✓ ' if a['active'] else '   '}[{tag}] {a['label']}   키 {a['key_hint']} · {'일시정지' if a['paused'] else '매매 중'}"
+            m.add_command(label=text,command=(lambda u=a["uid"],l=a["label"],on=a["active"]: None if on else self.switch_account(u,l)))
+        m.add_separator()
+        m.add_command(label="+ 계정 추가…",command=lambda: (self.toggle_api(True),self.key.focus_set()))
+        m.add_command(label="이 계정 로그아웃 (이 맥에서만)",command=self.logout)
+        m.tk_popup(anchor.winfo_rootx(),anchor.winfo_rooty()+anchor.winfo_height())
+
+    def switch_account(self,uid,label):
+        self.reset_view()
+        self.note(f"── 계정 이동 · {label} ──")
+        def go():
+            st=self.server.switch(uid)
+            self.root.after(0,self.refresh)
+            return st
+        self.call("계정 이동",go)
+
+    def logout(self):
+        import threading
+        self.reset_view()
+        def work():
+            try:
+                more,err=self.server.logout(),None
+            except Exception as e:
+                more,err=False,e
+            def done():
+                if err is not None:
+                    return self.note(f"로그아웃 실패 · {err}")
+                self.note("이 계정 로그아웃 (서버 매매는 계속)")
+                if more:
+                    return self.refresh()
+                self.state.set("계정 연결 대기")
+                self.acct_btn.configure(text="계정 연결 ▾",bg="#2a2d34",fg="#c9cbd1")
+                self.toggle_api(True)
+            self.root.after(0,done)
+        threading.Thread(target=work,daemon=True).start()
 
 if __name__=="__main__":
     root=tk.Tk()

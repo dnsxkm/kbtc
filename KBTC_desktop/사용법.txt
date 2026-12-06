@@ -3,12 +3,13 @@ KOREA BITCOIN - 바이낸스 BTCUSDT 무기한 선물 대시보드
 [필요한 것]
 - Mac 또는 Windows 10/11
 - Python 3.11 이상 (tkinter 포함) (설치할 때 "Add Python to PATH" 선택)
-- 바이낸스 Demo 선물 API 키 (demo.binance.com)
+- Binance / OKX / Gate 선물 API 키 (Demo 모의 또는 실계좌)
 
 [실행]
 1. 압축을 전부 풉니다.
 2. Mac: "KBTC 실행 (Mac).command" / Windows: "KBTC 실행 (Windows).cmd" 를 더블클릭합니다.
-3. 오른쪽 API 칸에 바이낸스 Demo API Key와 Secret을 넣고 "계좌 연결 · 조회"를 누릅니다.
+3. 오른쪽 API 칸에서 거래소와 계좌 환경(Demo/Live)을 고르고 API Key, Secret(OKX는 Passphrase도)을 넣은 뒤
+   "계정 추가 · 연결"을 누릅니다.
 
 [폰 앱과 연동]
 - 이 앱은 폰 앱(https://kbtc-bot-production.up.railway.app)과 같은 KBTC 서버에 연결됩니다.
@@ -16,7 +17,12 @@ KOREA BITCOIN - 바이낸스 BTCUSDT 무기한 선물 대시보드
   양쪽에 똑같이 보이고, 어느 쪽에서 바꿔도 5초 안에 다른 쪽에 반영됩니다.
 - 매매는 서버가 24시간 합니다. PC나 앱을 꺼도 자동매매는 계속됩니다.
 - 한 번 연결하면 이 PC는 로그인만 기억합니다(~/.kbtc_session). 다음부터 키를 다시 넣지 않아도 됩니다.
-- 서버는 Demo(모의) 계좌만 지원합니다.
+- Live(실계좌)는 진짜 돈으로 매매합니다. 출금 권한을 끈 키만 연결됩니다(Binance·OKX에서 확인).
+
+[계정 이동]
+- 계정을 여러 개 추가할 수 있습니다 (예: Binance, OKX, OKX (DEMO)).
+- 위쪽 배지(DEMO · Binance ▾ / 빨간 LIVE · OKX ▾)를 누르면 계정 목록이 나오고, 고르면 그 계정으로 바뀝니다.
+- 다른 계정의 자동매매는 서버에서 계속 돌아갑니다. 폰 앱의 계정 목록과는 따로(기기별로) 저장됩니다.
 
 [자동매매]
 - 비중(%)과 배율을 정한 뒤 "퀀트 트레이딩 시작"을 누릅니다. 다음 09:00(한국시간) 일봉 마감부터 매매합니다.
