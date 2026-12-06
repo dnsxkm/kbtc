@@ -204,16 +204,20 @@ def text_settings(ctx):
 
 def text_backtest(ctx):
     try:
-        d = json.load(open(os.path.join(web.STATIC, "backtest_btc_w30.json"), encoding="utf-8"))
+        d = json.load(open(web.bt_path(ctx.cfg["weight"]), encoding="utf-8"))
     except Exception:
         return "백테스트 데이터가 없어요."
     cur = ctx.cfg["leverage"]
     pc = lambda v: f"{v * 100:+.2f}%" if v <= -0.99 else f"{v * 100:+.1f}%"
     rows = [f"{'👉' if r['lev'] == cur else '  '} {r['lev']:>2}배  {r['usdt']:>9,.0f}  낙폭 {pc(r['mdd'])}  {r['verdict'].replace('공격 · ', '')}"
             for r in d["rows"]]
-    return (f"📉 배율별 백테스트 · BTC · 비중 30%\n{d['start']} ~ {d['end']} · 시작 {d['capital']:,} USDT · 전체 계좌 기준\n\n"
+    w, bw = float(ctx.cfg["weight"]), d["weight"]
+    rec = [r["lev"] for r in d["rows"] if 0.9 <= r["expo"] + 1e-9 and r["expo"] <= 1.5 + 1e-9]
+    tip = f"배율 {min(rec)}~{max(rec)}배" if len(rec) > 1 else f"배율 {rec[0]}배" if rec else "배율 1배 (이 비중은 1배도 실노출이 커요)"
+    return (f"📉 배율별 백테스트 · BTC · 비중 {bw}%" + (f" (설정 {w:g}%에 가장 가까운 값)" if abs(w - bw) > 0.01 else "") +
+            f"\n{d['start']} ~ {d['end']} · 시작 {d['capital']:,} USDT · 전체 계좌 기준\n\n"
             + "\n".join(rows) +
-            f"\n\nBTC 그냥 보유: {d['hold']:.1f}배\n💡 추천: 배율 3~5배. 과거 결과일 뿐 미래를 보장하지 않아요.\n자세한 표·차트는 📱 앱에서 볼 수 있어요.")
+            f"\n\nBTC 그냥 보유: {d['hold']:.1f}배\n💡 추천: 비중 {bw}%면 {tip} (실노출 0.9~1.5배). 과거 결과일 뿐 미래를 보장하지 않아요.\n자세한 표·차트는 📱 앱에서 볼 수 있어요.")
 
 
 # ───────────────────────── 포지션 브리핑 일정 ─────────────────────────
@@ -278,6 +282,7 @@ def text_brief(ctx):
             "• /brief 9 21  → 매일 09:00, 21:00\n"
             "• /brief 08:30 22:00  → 분 단위도 가능\n"
             "• /brief off  → 끄기\n\n"
+            "📌 이 채팅에 연결된 계정 중 포지션이 있는 계정만 각각 브리핑해요. (포지션 없는 계정은 건너뜀)\n"
             "09:00 매매 판단 알림은 이 설정과 상관없이 항상 와요.")
 
 
@@ -292,25 +297,31 @@ def brief_kb(ctx):
 
 
 def brief_loop(store):
-    """텔레그램 연결된 계정마다, 정해진 시각(분 단위)에 /status 와 같은 내용을 보낸다. 같은 분에 두 번 안 보내게 state 에 기록."""
+    """채팅마다, 정해진 시각(분 단위)에 그 채팅의 계정 중 포지션이 있는 계정만 각각 /status 내용을 보낸다.
+    일정 = 그 채팅 계정들의 일정 합집합 (나중에 연결된 계정도 같은 일정을 따름). 같은 분에 두 번 안 보내게 state 에 기록."""
     while True:
+        now = time.localtime()
+        hm, key = time.strftime("%H:%M", now), time.strftime("%Y-%m-%d %H:%M", now)
+        chats = {}
         for ctx in store.all():
-            tg = ctx.tg
-            if not (tg.token and tg.chat):
+            if ctx.tg.token and ctx.tg.chat:
+                chats.setdefault(str(ctx.tg.chat), []).append(ctx)
+        for chat, accs in chats.items():
+            if hm not in set().union(*(brief_slots(brief_cfg(a)) for a in accs)):
                 continue
-            try:
-                slots = brief_slots(brief_cfg(ctx))
-                now = time.localtime()
-                hm, key = time.strftime("%H:%M", now), time.strftime("%Y-%m-%d %H:%M", now)
-                if hm in slots and ctx.st.get("brief_last") != key:
-                    with bot.LOCK:
-                        ctx.st["brief_last"] = key
-                    bot.save_state(ctx.st)
-                    many = len(store.chat_accounts(tg.chat)) > 1
-                    _api(tg.token, "sendMessage", {"chat_id": tg.chat, "text": f"{head(ctx)}\n⏰ 정기 브리핑\n\n" + text_status(ctx),
-                                                   "reply_markup": panel(ctx, many)})
-            except Exception as e:
-                bot.log(f"[{ctx.uid}] 정기 브리핑 실패: {e}")
+            for ctx in accs:
+                if ctx.st.get("brief_last") == key:
+                    continue
+                with bot.LOCK:
+                    ctx.st["brief_last"] = key
+                bot.save_state(ctx.st)
+                try:
+                    if not ctx.ex.position():
+                        continue   # 포지션 없는 계정은 건너뜀
+                    _api(TOKEN, "sendMessage", {"chat_id": chat, "text": f"{head(ctx)}\n⏰ 정기 브리핑\n\n" + text_status(ctx),
+                                                "reply_markup": panel(ctx, len(accs) > 1)})
+                except Exception as e:
+                    bot.log(f"[{ctx.uid}] 정기 브리핑 실패: {e}")
         time.sleep(15)
 
 
@@ -445,7 +456,9 @@ def handle(store, u):
             return
         if data.startswith("b:"):  # 브리핑 일정 버튼
             try:
-                set_brief(ctx, parse_brief([data[2:]]))
+                b = parse_brief([data[2:]])
+                for a in accs:          # 브리핑 일정은 이 채팅의 계정 전부에 같이
+                    set_brief(a, b)
             except Exception as e:
                 sendc(f"실패: {e}")
             edit(text_brief(ctx), brief_kb(ctx))
@@ -486,7 +499,8 @@ def handle(store, u):
             sendc(text_settings(ctx), settings_kb(ctx))
         elif cmd == "/brief" and args:
             b = parse_brief(args)
-            set_brief(ctx, b)
+            for a in accs:
+                set_brief(a, b)
             sendc(f"⏰ 브리핑 일정: {brief_desc(b)}", panel(ctx, many))
         elif cmd == "/brief":
             sendc(text_brief(ctx), brief_kb(ctx))

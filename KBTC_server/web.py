@@ -34,6 +34,19 @@ import trade
 import users
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+
+def bt_weight(w):
+    """설정 비중 → 미리 계산한 백테스트 비중 (5% 단위, 5~100)."""
+    try:
+        w = float(w)
+    except (TypeError, ValueError):
+        w = 30
+    return int(min(100, max(5, round(w / 5) * 5)))
+
+
+def bt_path(w):
+    return os.path.join(STATIC, "bt", f"w{bt_weight(w)}.json")
 CACHE: dict = {}
 
 
@@ -303,6 +316,13 @@ def make_handler(store):
                 if not ctx:
                     return self.send(401, {"error": "login"})
                 return self.send(200, {"accounts": [account_row(store.get(u), u == ctx.uid) for u in self.known()]})
+            if path == "/backtest.json":   # ?w=비중 → 그 비중 백테스트 (없으면 30%)
+                w = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("w", ["30"])[0]
+                p = bt_path(w)
+                if not os.path.exists(p):
+                    p = os.path.join(STATIC, "backtest_btc_w30.json")
+                with open(p, "rb") as f:
+                    return self.send(200, f.read(), "application/json; charset=utf-8")
             if path == "/api/ip":
                 return self.send(200, server_ip())
             if path == "/healthz":

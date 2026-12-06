@@ -320,8 +320,8 @@
     <div class="row" style="margin-top:8px"><span class="muted">펀딩비 (8h)</span><b id="fund">—</b></div>
   </div>
   <div class="card" id="btCard">
-    <div class="ctr" id="btHead" style="cursor:pointer"><h3 style="margin:0">배율별 백테스트 · BTC · 비중 30%</h3><span class="muted" id="btArrow" style="font-size:12px;font-weight:700">펼치기 ▾</span></div>
-    <div class="muted" style="font-size:12px;margin-top:4px">추천 배율 3~5배 · 지금 <b id="btNow" style="color:var(--ink)">—</b></div>
+    <div class="ctr" id="btHead" style="cursor:pointer"><h3 style="margin:0" id="btTitle">배율별 백테스트 · BTC</h3><span class="muted" id="btArrow" style="font-size:12px;font-weight:700">펼치기 ▾</span></div>
+    <div class="muted" style="font-size:12px;margin-top:4px"><span id="btRec">추천 배율 —</span> · 지금 <b id="btNow" style="color:var(--ink)">—</b></div>
     <div id="btBody" style="display:none;margin-top:10px">
     <p class="muted" style="margin:-4px 0 8px;font-size:11.5px" id="btSub"></p>
     <table class="bt" id="btTable"></table>
@@ -331,7 +331,7 @@
       <div id="btLegend" style="display:flex;flex-wrap:wrap;gap:4px 10px;padding:0 4px 6px;font-size:11.5px;font-weight:800"></div>
       <svg id="btChart" viewBox="0 0 360 230" style="width:100%;height:auto;display:block"></svg>
     </div>
-    <div class="note">• 실노출 = 배율 × 비중. 이 값이 수익과 위험을 정해요.<br>• 최대 낙폭 = 계좌 잔액이 가장 높았던 때 대비 가장 많이 줄었던 비율.<br>• 9배에서 최종 잔액이 가장 크지만 낙폭 -92.5%. 10배부턴 수익도 줄고, 20배는 65만 → 183 USDT까지 떨어졌어요.<br>• 추천: 비중 30%면 <b style="color:var(--gold)">배율 3~5배</b>. 과거 결과일 뿐 미래 수익을 보장하지 않아요.</div></div>
+    <div class="note">• 실노출 = 배율 × 비중. 이 값이 수익과 위험을 정해요.<br>• 최대 낙폭 = 계좌 잔액이 가장 높았던 때 대비 가장 많이 줄었던 비율.<br><span id="btNote"></span><br>• 과거 결과일 뿐 미래 수익을 보장하지 않아요.</div></div>
   </div>
 </section>
 
@@ -743,7 +743,7 @@ function typeBriefing(b, persona){
 
 function render(s){
   S = s;
-  $("mode").textContent = (s.settings.mode === "live" ? "LIVE" : "DEMO") + (s.paused ? " · 일시정지" : "") + " ▾";
+  $("mode").textContent = (s.settings.mode === "live" ? "LIVE" : "DEMO") + " ▾";
   $("mode").classList.toggle("live", s.settings.mode === "live");
   $("btc").textContent = fmt(s.btc); $("btc").className = tone(s.btc_chg);
   $("btcChg").textContent = pct(s.btc_chg); $("btcChg").className = "chg " + tone(s.btc_chg);
@@ -893,8 +893,24 @@ function drawBTChart(){
     `<span style="color:#ede8df">┄ 보유</span>`;
   $("btLegend").querySelectorAll("[data-k]").forEach(el => el.onclick = () => { btFocus = btFocus === el.dataset.k ? null : el.dataset.k; drawBTChart(); });
 }
+let btW = null;   // 지금 불러온 백테스트 비중
+function loadBT(){
+  const w = S ? Math.min(100, Math.max(5, Math.round(S.settings.weight / 5) * 5)) : 30;
+  if (w === btW) return;
+  btW = w;
+  fetch(`/backtest.json?w=${w}`).then(r => r.json()).then(j => { BT = j; renderBT(); }).catch(() => { btW = null; });
+}
 function renderBT(){
+  loadBT();
   if (!BT) return;
+  const bw = BT.weight, sw = S ? S.settings.weight : bw;
+  $("btTitle").textContent = `배율별 백테스트 · BTC · 비중 ${bw}%` + (Math.abs(sw - bw) > 0.01 ? ` (설정 ${sw}%)` : "");
+  const rec = BT.rows.filter(r => r.expo >= 0.9 - 1e-9 && r.expo <= 1.5 + 1e-9).map(r => r.lev);
+  const recTxt = rec.length > 1 ? `배율 ${Math.min(...rec)}~${Math.max(...rec)}배` : rec.length ? `배율 ${rec[0]}배` : "배율 1배";
+  $("btRec").textContent = "추천 " + recTxt;
+  const best = BT.rows.reduce((a, r) => r.usdt > a.usdt ? r : a), worst = BT.rows[BT.rows.length - 1];
+  $("btNote").innerHTML = `• 비중 ${bw}%에서는 ${best.lev}배가 최종 잔액이 가장 크지만 낙폭 ${(best.mdd * 100).toFixed(1)}%. ` +
+    `${worst.lev}배는 최대 낙폭 ${(worst.mdd * 100).toFixed(1)}%예요.<br>• 추천: 비중 ${bw}%면 <b style="color:var(--gold)">${recTxt}</b> (실노출 0.9~1.5배).`;
   if (btFocus === undefined && S) btFocus = String(S.settings.leverage);
   drawBTChart();
   const cur = S ? S.settings.leverage : null, pc = v => (v > 0 ? "+" : "") + (v * 100).toFixed(v <= -0.99 ? 2 : 1) + "%";
@@ -910,7 +926,7 @@ function renderBT(){
       <td class="${r.worst_year < 0 ? "down" : ""}">${pc(r.worst_year)}</td>
       <td><span class="vd" style="background:${VD[r.verdict] || "#9ea2aa"}">${r.verdict.replace("공격 · ", "")}</span></td></tr>`).join("");
 }
-fetch("/backtest.json").then(r => r.json()).then(j => { BT = j; renderBT(); }).catch(() => {});
+loadBT();
 // ───── 포지션: TP/SL · Close · Close all · 배율 ─────
 const P = () => (S && S.pos && S.pos.amt) ? S.pos : null;
 const sideOf = p => p.amt > 0 ? 1 : -1;
