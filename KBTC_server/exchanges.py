@@ -118,10 +118,24 @@ class Okx(_Base):
         bars = [[int(r[0]), r[1], r[2], r[3], r[4], r[5], int(r[0]) + DAY - 1] for r in reversed(rows)]
         return [b for b in bars if b[6] < now]
 
+    def pos_mode(self):
+        """계정 설정의 포지션 모드: 'net_mode'(단방향) / 'long_short_mode'(양방향). 10분 캐시."""
+        if time.time() - getattr(self, "_pm_at", 0) > 600:
+            self._pm = self.req("GET", "/api/v5/account/config", signed=True)[0].get("posMode", "")
+            self._pm_at = time.time()
+        return self._pm
+
     def _pos_rows(self):
         rows = self.req("GET", "/api/v5/account/positions", {"instType": "SWAP", "instId": self.inst}, True)
-        if any(r.get("posSide") not in ("net", "") for r in rows):
-            raise RuntimeError("OKX 포지션 모드를 단방향(One-way / Net)으로 바꿔 주세요. (설정 → 포지션 모드)")
+        sides = {r.get("posSide") for r in rows if D(r.get("pos") or 0) != 0}
+        mode = self.pos_mode()
+        if mode != "net_mode" or sides - {"net", ""}:
+            self._pm_at = 0   # 사용자가 방금 바꿨을 수 있으니 다음엔 다시 확인
+            env = "모의거래" if self.demo else "실거래"
+            raise RuntimeError(f"OKX {env} 계정의 포지션 모드가 단방향(One-way / Net)이 아니에요 "
+                               f"(지금: {'양방향 Long/Short' if mode == 'long_short_mode' else mode or '알 수 없음'}"
+                               + (f", 열린 포지션 {', '.join(sorted(sides))}" if sides - {"net", ""} else "") + "). "
+                               f"OKX {env} 화면 → 선물 설정 ⚙️ → 포지션 모드 → 단방향으로 바꿔 주세요.")
         return [r for r in rows if D(r.get("pos") or 0) != 0]
 
     def position(self):
