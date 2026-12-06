@@ -464,6 +464,7 @@
   <input class="in" id="s2" type="password" placeholder="Secret Key" autocomplete="off">
   <input class="in pp" id="p2" type="password" placeholder="Passphrase (OKX 키 만들 때 정한 것)" autocomplete="off" style="display:none">
   <button class="pill green" id="reconnect">이 계정 추가</button>
+  <p id="sheetErr" style="color:var(--down);font-size:13px;margin:6px 0 0"></p>
   <button class="pill dark" id="logout">이 계정 로그아웃 (이 기기에서만)</button>
   <button class="pill red" id="disconnect">API 연결 해제 (서버에서 키 삭제)</button>
   <div class="note">로그아웃해도 서버의 퀀트 트레이딩은 계속 돌아가요. 연결 해제하면 내 키와 기록이 서버에서 지워지고 매매도 멈춰요 (열린 포지션은 거래소에 그대로).</div>
@@ -668,7 +669,7 @@ async function connect(k, s, p, ex, mode, agree, errEl, btn){
   finally { btn.disabled = false; btn.textContent = t; }
 }
 $("connectBtn").onclick = () => connect($("k"), $("s"), $("p"), EX.exLogin, MD.mdLogin, $("agreeLogin"), $("loginErr"), $("connectBtn"));
-$("reconnect").onclick = () => connect($("k2"), $("s2"), $("p2"), EX.exSheet, MD.mdSheet, $("agreeSheet"), {textContent: ""}, $("reconnect"));
+$("reconnect").onclick = () => connect($("k2"), $("s2"), $("p2"), EX.exSheet, MD.mdSheet, $("agreeSheet"), $("sheetErr"), $("reconnect"));
 function closeSheets(){ document.querySelectorAll(".sheet").forEach(x => x.classList.remove("open")); }
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = closeSheets);
 document.querySelectorAll(".sheet").forEach(sh => sh.addEventListener("click", e => { if (e.target === sh) closeSheets(); }));

@@ -204,7 +204,7 @@ class Store:
             ex.position()
             ex.account()
         except Exception as e:
-            msg = str(e)
+            msg = raw = str(e)
             if any(c in msg for c in KEY_ERRS):
                 other = "live" if mode == "demo" else "demo"
                 if _works(self._cfg_for(key, secret, exchange, passphrase, other)):
@@ -212,6 +212,7 @@ class Store:
                            f"'{'실계좌' if other == 'live' else 'Demo'}' 를 고르고 다시 연결해 주세요.")
                 else:
                     msg = KEY_HELP[(exchange, mode)] + (ip_hint() if mode == "live" else "")
+                msg += f"\n(거래소 응답: {raw[:160]})"   # 실제 원인 확인용 (키는 들어 있지 않음)
             raise ValueError(msg)
         if mode == "live":
             try:

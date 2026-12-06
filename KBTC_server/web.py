@@ -329,6 +329,7 @@ def make_handler(store):
                                         str(data.get("exchange") or "binance").lower(), str(data.get("passphrase", "")),
                                         str(data.get("mode") or "demo").lower(), data.get("agree") is True)
                 except Exception as e:
+                    bot.log(f"연결 실패 · {data.get('exchange')}/{data.get('mode')} · {e}")   # 키는 남기지 않음
                     time.sleep(1)
                     return self.send(400, {"error": str(e)})
                 if not (ctx.tg.token and ctx.tg.chat):   # 이 기기의 다른 계정이 텔레그램에 연결돼 있으면 새 계정도 같은 채팅으로
