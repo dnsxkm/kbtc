@@ -7,7 +7,9 @@
   GET  /api/state        시세·내 포지션·내 계좌·브리핑·설정·활동 기록
   POST /api/settings     {"weight": 30, "leverage": 10, "persona": "에겐"}
   POST /api/pause        {"paused": true|false}  (false = 퀀트 트레이딩 시작)
-  POST /api/logout       이 기기에서 로그아웃 (서버의 매매는 계속)
+  GET  /api/accounts     이 기기에 연결된 계정 목록 (계정 이동용)
+  POST /api/switch       {"uid": "..."}  이 기기에서 보는 계정 바꾸기 (다른 계정 매매는 계속)
+  POST /api/logout       이 기기에서 지금 계정 로그아웃 (서버의 매매는 계속)
   POST /api/disconnect   서버에서 내 API 키·기록 삭제 (매매 중지)
 텔레그램 (서버 주인만): tgbot.py 참고
 표준 라이브러리만 사용.
@@ -194,19 +196,56 @@ def pause(ctx, paused, via="앱"):
     bot.save_state(st)
 
 
+# ───────────────────────── 계정 이동 (한 기기에 여러 계정) ─────────────────────────
+COOKIE = "Max-Age=7776000; Path=/; HttpOnly; Secure; SameSite=Strict"
+
+
+def account_label(ctx):
+    """계정 이동 목록 이름: 실계좌 = 'OKX', 모의 = 'OKX (DEMO)'"""
+    name = users.EXCHANGES.get(ctx.cfg.get("exchange", "binance"), "Binance")
+    return name if ctx.cfg["mode"] == "live" else f"{name} (DEMO)"
+
+
+def account_row(ctx, active):
+    return dict(uid=ctx.uid, label=account_label(ctx), exchange=ctx.cfg.get("exchange", "binance"), mode=ctx.cfg["mode"],
+                key_hint=ctx.cfg["key"][:6] + "…" + ctx.cfg["key"][-4:], owner=ctx.owner, active=active,
+                paused=bool(ctx.st.get("paused")))
+
+
 # ───────────────────────── 웹 서버 ─────────────────────────
 def make_handler(store):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-        def me(self):
+        def cookies(self):
+            out = {}
             for p in self.headers.get("Cookie", "").split(";"):
                 k, _, v = p.strip().partition("=")
-                if k == "kbtc_s":
-                    uid = users.verify(v)
-                    return store.get(uid) if uid else None
-            return None
+                out[k] = v
+            return out
+
+        def me(self):
+            uid = users.verify(self.cookies().get("kbtc_s", ""))
+            return store.get(uid) if uid else None
+
+        def known(self):
+            """이 기기에 연결된 계정 uid 목록 (지금 계정 + kbtc_all 쿠키). 서버에 없는 계정은 뺀다."""
+            c = self.cookies()
+            uids = [users.verify(t) for t in c.get("kbtc_all", "").split(":") + [c.get("kbtc_s", "")]]
+            out = []
+            for u in uids:
+                if u and u not in out and store.get(u):
+                    out.append(u)
+            return out
+
+        def session(self, active, uids):
+            """active 계정으로 바꾸고 기기 계정 목록 저장. active 가 없으면 로그아웃."""
+            uids = [u for u in dict.fromkeys(uids + ([active] if active else [])) if u]
+            return [("Set-Cookie", f"kbtc_s={users.sign(active)}; {COOKIE}" if active else
+                     "kbtc_s=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict"),
+                    ("Set-Cookie", f"kbtc_all={':'.join(users.sign(u) for u in uids)}; {COOKIE}" if uids else
+                     "kbtc_all=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict")]
 
         def send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
             if isinstance(body, (dict, list)):
@@ -217,7 +256,7 @@ def make_handler(store):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            for k, v in (extra or {}).items():
+            for k, v in (extra or []):
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
@@ -240,6 +279,11 @@ def make_handler(store):
                     return self.send(200, {"kind": kind, "data": fn(ctx)})
                 except Exception as e:
                     return self.send(400, {"error": str(e)})
+            if path == "/api/accounts":
+                ctx = self.me()
+                if not ctx:
+                    return self.send(401, {"error": "login"})
+                return self.send(200, {"accounts": [account_row(store.get(u), u == ctx.uid) for u in self.known()]})
             if path == "/healthz":
                 return self.send(200, {"ok": True, "users": len(store.all())})
             files = {"/": ("index.html", "text/html; charset=utf-8"), "/manifest.json": ("manifest.json", "application/manifest+json"),
@@ -266,12 +310,17 @@ def make_handler(store):
                 except Exception as e:
                     time.sleep(1)
                     return self.send(400, {"error": str(e)})
-                return self.send(200, snapshot(ctx), extra={
-                    "Set-Cookie": f"kbtc_s={users.sign(ctx.uid)}; Max-Age=7776000; Path=/; HttpOnly; Secure; SameSite=Strict"})
+                return self.send(200, snapshot(ctx), extra=self.session(ctx.uid, self.known()))
             ctx = self.me()
             if not ctx:
                 return self.send(401, {"error": "login"})
-            clear = {"Set-Cookie": "kbtc_s=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict"}
+            if path == "/api/switch":
+                uid = str(data.get("uid", ""))
+                if uid not in self.known():
+                    return self.send(400, {"error": "이 기기에 연결된 계정이 아니에요."})
+                return self.send(200, snapshot(store.get(uid)), extra=self.session(uid, self.known()))
+            rest = [u for u in self.known() if u != ctx.uid]
+            after = {"ok": True, "next": rest[0] if rest else None}
             try:
                 if path == "/api/settings":
                     change(ctx, data.get("weight"), data.get("leverage"), data.get("persona"))
@@ -293,10 +342,10 @@ def make_handler(store):
                     ctx.tg.send("[KBTC] TP/SL 저장(앱) · " + (f"익절 {ctx.cfg['tp_pct']:g}% / 손절 {ctx.cfg['sl_pct']:g}%"
                                 + ("".join(f" · {'익절' if k.startswith('TAKE') else '손절'} {p:,.1f}" for k, p in placed))))
                 elif path == "/api/logout":
-                    return self.send(200, {"ok": True}, extra=clear)
+                    return self.send(200, after, extra=self.session(after["next"], rest))
                 elif path == "/api/disconnect":
                     store.remove(ctx.uid)
-                    return self.send(200, {"ok": True}, extra=clear)
+                    return self.send(200, after, extra=self.session(after["next"], rest))
                 else:
                     return self.send(404, {"error": "not found"})
             except Exception as e:

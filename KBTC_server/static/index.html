@@ -22,6 +22,12 @@
   header img{height:30px;max-width:62vw;object-fit:contain;object-position:left}
   .badge{font-size:11px;font-weight:800;padding:3px 8px;border-radius:99px;background:#2a2d34;color:var(--muted);letter-spacing:.04em}
   .badge.live{background:var(--red);color:#fff}
+  button.badge{border:0;font-family:inherit;cursor:pointer}
+  .acc{display:flex;align-items:center;gap:10px;width:100%;border:0;background:#24272e;color:var(--ink);font:inherit;text-align:left;
+       padding:12px 14px;border-radius:12px;margin:6px 0;cursor:pointer}
+  .acc.on{outline:2px solid var(--mint)}
+  .acc .nm{font-weight:800;font-size:15px;flex:1} .acc .sub{display:block;font-weight:600;font-size:11.5px;color:var(--muted);margin-top:2px}
+  .acc .ck{color:var(--mint);font-weight:900}
   .modeseg button.on[data-m="live"]{background:var(--red);color:#fff}
   .livebox{display:none;background:rgba(214,69,93,.12);border:1px solid rgba(214,69,93,.45);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--ink);margin:6px 0;line-height:1.5}
   .livebox .chk{margin-top:8px;font-weight:700}
@@ -259,7 +265,7 @@
 </div>
 
 <div class="wrap" id="app" style="display:none">
-  <header><img src="/logo.png" alt="KOREA BITCOIN"><div class="hbtns"><span class="badge" id="mode">DEMO</span><button class="apibtn" id="apiBtn">API</button></div></header>
+  <header><img src="/logo.png" alt="KOREA BITCOIN"><div class="hbtns"><button class="badge" id="mode">DEMO</button><button class="apibtn" id="apiBtn">API</button></div></header>
 
 <!-- ═════════ KBTC (홈) ═════════ -->
 <section class="tab" id="tab-kbtc">
@@ -421,12 +427,19 @@
   </div>
 </div></div>
 
+<div class="sheet" id="acctSheet"><div class="box">
+  <h2>계정 이동<button class="x" data-close>✕</button></h2>
+  <p class="muted" style="margin:0 0 6px;font-size:13px">보고 싶은 계정을 누르세요. 다른 계정의 퀀트 트레이딩도 서버에서 계속 돌아가요.</p>
+  <div id="acctList"></div>
+  <button class="pill dark" id="acctAdd">+ 계정 추가</button>
+</div></div>
+
 <div class="sheet" id="apiSheet"><div class="box">
   <h2>API <button class="q" data-help>?</button><button class="x" data-close>✕</button></h2>
   <p class="muted" style="margin:0 0 10px;font-size:13px">선물 계좌 연결 설정</p>
   <div class="row"><span class="muted">연결된 키</span><b id="keyHint">—</b></div>
   <div class="row"><span class="muted">계좌</span><b id="acctName">—</b></div>
-  <p class="muted" style="margin:14px 0 2px;font-size:13px;font-weight:700">다른 키·거래소로 바꾸기</p>
+  <p class="muted" style="margin:14px 0 2px;font-size:13px;font-weight:700" id="addHead">계정 추가 (다른 거래소 · Demo · 실계좌)</p>
   <div class="seg exseg" id="exSheet"><button data-x="binance" class="on">Binance</button><button data-x="okx">OKX</button><button data-x="gate">Gate</button></div>
   <div class="seg exseg modeseg" id="mdSheet"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
   <div class="livebox" id="liveSheet">⚠️ <b>실계좌</b>는 진짜 돈으로 매매해요. 손실이 나도 되돌릴 수 없고, 레버리지 때문에 청산될 수 있어요.<br>
@@ -435,8 +448,8 @@
   <input class="in" id="k2" placeholder="API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
   <input class="in" id="s2" type="password" placeholder="Secret Key" autocomplete="off">
   <input class="in pp" id="p2" type="password" placeholder="Passphrase (OKX 키 만들 때 정한 것)" autocomplete="off" style="display:none">
-  <button class="pill green" id="reconnect">이 키로 연결</button>
-  <button class="pill dark" id="logout">이 기기에서 로그아웃</button>
+  <button class="pill green" id="reconnect">이 계정 추가</button>
+  <button class="pill dark" id="logout">이 계정 로그아웃 (이 기기에서만)</button>
   <button class="pill red" id="disconnect">API 연결 해제 (서버에서 키 삭제)</button>
   <div class="note">로그아웃해도 서버의 퀀트 트레이딩은 계속 돌아가요. 연결 해제하면 내 키와 기록이 서버에서 지워지고 매매도 멈춰요 (열린 포지션은 거래소에 그대로).</div>
 </div></div>
@@ -618,6 +631,7 @@ async function connect(k, s, p, ex, mode, agree, errEl, btn){
   btn.disabled = true; const t = btn.textContent; btn.textContent = "키 확인 중…";
   try { const st = await api("/api/connect", {exchange: ex, mode, agree: mode === "live" && agree.checked, key: k.value, secret: s.value, passphrase: ex === "okx" ? p.value : ""});
         k.value = s.value = p.value = ""; agree.checked = false;
+        if ($("app").style.display !== "none") return location.reload();
         $("login").style.display = "none"; $("app").style.display = "block"; closeSheets(); render(st); toast("API 연결 완료"); }
   catch(e){ errEl.textContent = e.message === "login" ? "" : e.message; if (errEl.id !== "loginErr") toast("실패: " + e.message); }
   finally { btn.disabled = false; btn.textContent = t; }
@@ -632,10 +646,31 @@ document.querySelectorAll("[data-help]").forEach(b => b.onclick = () => {
   const md = $("app").style.display === "none" ? MD.mdLogin : MD.mdSheet;
   closeSheets(); pickEx("exHelp", from); pickMode("mdHelp", md); $("helpSheet").classList.add("open"); });
 $("apiBtn").onclick = () => $("apiSheet").classList.add("open");
-$("logout").onclick = async () => { await fetch("/api/logout", {method: "POST"}); closeSheets(); showLogin(); };
+$("mode").onclick = async () => {
+  $("acctList").innerHTML = '<div class="muted" style="padding:10px 0">불러오는 중…</div>';
+  $("acctSheet").classList.add("open");
+  try {
+    const {accounts} = await api("/api/accounts");
+    $("acctList").innerHTML = accounts.map(a => `<button class="acc${a.active ? " on" : ""}" data-uid="${a.uid}">
+      <span class="badge${a.mode === "live" ? " live" : ""}">${a.mode === "live" ? "LIVE" : "DEMO"}</span>
+      <span class="nm">${esc(a.label)}<span class="sub">키 ${esc(a.key_hint)}${a.paused ? " · 일시정지" : " · 매매 중"}</span></span>
+      ${a.active ? '<span class="ck">✓</span>' : ""}</button>`).join("");
+    $("acctList").querySelectorAll(".acc").forEach(b => b.onclick = async () => {
+      if (b.classList.contains("on")) return closeSheets();
+      try { await api("/api/switch", {uid: b.dataset.uid}); location.reload(); } catch(e){ toast("실패: " + e.message); }
+    });
+  } catch(e){ $("acctList").innerHTML = `<div class="muted">불러오기 실패: ${esc(e.message)}</div>`; }
+};
+$("acctAdd").onclick = () => { closeSheets(); $("apiSheet").classList.add("open"); setTimeout(() => $("addHead").scrollIntoView({behavior: "smooth"}), 50); };
+async function leave(path){
+  const r = await api(path, {});
+  if (r.next) return location.reload();   // 이 기기에 다른 계정이 있으면 그 계정으로
+  closeSheets(); showLogin();
+}
+$("logout").onclick = () => leave("/api/logout").catch(e => toast("실패: " + e.message));
 $("disconnect").onclick = async () => {
   if (!confirm("서버에서 내 API 키와 기록을 지우고 매매를 멈출까요? (거래소의 열린 포지션은 그대로)")) return;
-  try { await api("/api/disconnect", {}); closeSheets(); showLogin(); toast("연결 해제했어요"); } catch(e){ toast("실패: " + e.message); }
+  try { await leave("/api/disconnect"); toast("연결 해제했어요"); } catch(e){ toast("실패: " + e.message); }
 };
 
 function line(svg, vals, color, w, lo, hi, W, H){
@@ -666,7 +701,7 @@ function typeBriefing(b, persona){
 
 function render(s){
   S = s;
-  $("mode").textContent = (s.settings.mode === "live" ? "LIVE 실계좌" : (s.settings.mode || "").toUpperCase()) + (s.paused ? " · 일시정지" : "");
+  $("mode").textContent = (s.settings.mode === "live" ? "LIVE" : "DEMO") + (s.paused ? " · 일시정지" : "") + " ▾";
   $("mode").classList.toggle("live", s.settings.mode === "live");
   $("btc").textContent = fmt(s.btc); $("btc").className = tone(s.btc_chg);
   $("btcChg").textContent = pct(s.btc_chg); $("btcChg").className = "chg " + tone(s.btc_chg);
