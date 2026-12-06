@@ -110,15 +110,15 @@ def panel(ctx, many=False):
          {"text": "⚙️ 설정", "callback_data": c("settings")}, {"text": "⏰ 브리핑", "callback_data": c("brief")}],
         [{"text": "📉 백테스트", "callback_data": c("backtest")}] + ([{"text": "📱 앱 열기", "url": APP_URL}] if APP_URL else []),
     ]
-    if many:
-        rows.insert(0, [{"text": f"🔀 계정 이동  (지금: {head(ctx)})", "callback_data": c("accounts")}])
+    rows.insert(0, [{"text": f"🔀 계정 선택  ·  지금: {head(ctx)}", "callback_data": c("accounts")}])
     return {"inline_keyboard": rows}
 
 
 def accounts_kb(accs, cur):
     return {"inline_keyboard": [[{"text": ("✅ " if a.uid == cur.uid else "") + head(a) + f"  ·  키 …{a.cfg['key'][-4:]}"
                                   + ("  ·  ⏸" if a.st.get("paused") else "  ·  ▶️"),
-                                  "callback_data": f"use:{a.uid}"}] for a in accs]}
+                                  "callback_data": f"use:{a.uid}"}] for a in accs]
+                            + ([[{"text": "➕ 계정 추가 (앱에서)", "url": APP_URL}]] if APP_URL else [])}
 
 
 def settings_kb(ctx):
@@ -332,15 +332,15 @@ def bot_name():
     return BOT_NAME
 
 
-def make_link(ctx):
-    """앱의 [텔레그램 연결] → 10분짜리 1회용 링크."""
+def make_link(ctxs):
+    """앱의 [텔레그램 연결] → 10분짜리 1회용 링크. 그 기기에 연결된 계정 전부를 한 번에 묶는다."""
     if not TOKEN:
         raise ValueError("서버에 텔레그램 봇이 설정돼 있지 않아요.")
     now = time.time()
     for k in [k for k, (_, exp) in LINKS.items() if exp < now]:
         LINKS.pop(k, None)
     code = secrets.token_urlsafe(18)
-    LINKS[code] = (ctx.uid, now + 600)
+    LINKS[code] = ([c.uid for c in ctxs], now + 600)
     return f"https://t.me/{bot_name()}?start={code}"
 
 
@@ -403,18 +403,21 @@ def handle(store, u):
     # ── 앱에서 받은 1회용 링크로 계정 연결: /start <코드> ──
     parts = text.split()
     if len(parts) == 2 and parts[0].split("@")[0].lower() == "/start":
-        uid, exp = LINKS.pop(parts[1], (None, 0))
-        ctx = store.get(uid) if uid and exp > time.time() else None
-        if not ctx:
+        uids, exp = LINKS.pop(parts[1], ([], 0))
+        new = [c for c in (store.get(u) for u in uids) if c] if exp > time.time() else []
+        if not new:
             send("⚠️ 연결 링크가 만료됐거나 이미 쓰였어요.\nKBTC 앱 → API → [텔레그램 연결] 을 다시 눌러 주세요.")
             return
-        store.link_tg(ctx, chat)
+        for c in new:
+            store.link_tg(c, chat)
+        ctx = new[0]
         set_active(chat, ctx.uid)
         accs = store.chat_accounts(chat)
-        bot.log(f"텔레그램 연결 {ctx.uid} · {users.label(ctx.cfg)} (이 채팅 계정 {len(accs)}개)")
-        send(f"✅ 텔레그램 연결 완료\n{head(ctx)}  ·  키 {ctx.cfg['key'][:6]}…{ctx.cfg['key'][-4:]}\n\n"
-             "이 계정의 진입·청산 알림이 여기로 와요." + ("\n계정이 여러 개라 메시지 맨 위에 어느 계정인지 표시돼요." if len(accs) > 1 else "")
-             + "\n/help 로 사용법을 볼 수 있어요.", panel(ctx, len(accs) > 1))
+        bot.log(f"텔레그램 연결 {len(new)}개 · " + ", ".join(users.label(c.cfg) for c in new) + f" (이 채팅 계정 {len(accs)}개)")
+        send("✅ 텔레그램 연결 완료\n\n" + "\n".join(f"• {head(c)}  ·  키 …{c.cfg['key'][-4:]}" for c in new) +
+             "\n\n이 계정들의 진입·청산 알림이 여기로 와요. 메시지 맨 위에 어느 계정인지 표시돼요.\n"
+             "맨 위 [🔀 계정 선택] 으로 볼 계정을 바꿀 수 있어요.\n앱에서 계정을 더 추가하면 자동으로 여기에도 연결돼요.",
+             panel(ctx, len(accs) > 1))
         return
 
     accs = store.chat_accounts(chat)
@@ -466,8 +469,9 @@ def handle(store, u):
         if cmd in ("/start", "/help", "/menu"):
             sendc(HELP if cmd != "/menu" else "무엇을 볼까요?", panel(ctx, many))
         elif cmd == "/accounts":
-            send("🔀 계정 이동\n볼 계정을 고르세요. 다른 계정의 자동매매와 알림은 그대로 계속돼요.\n"
-                 "계정 추가: KBTC 앱 → API → [텔레그램 연결]", accounts_kb(accs, ctx))
+            send(f"🔀 계정 선택 (연결된 계정 {len(accs)}개)\n볼 계정을 고르세요. 다른 계정의 자동매매와 알림은 그대로 계속돼요.\n\n"
+                 "➕ 계정 추가: KBTC 앱에서 계정을 추가하면 이 채팅에 자동으로 연결돼요.\n"
+                 "(다른 기기에서 추가한 계정은 그 기기 앱 → API → [텔레그램 연결])", accounts_kb(accs, ctx))
         elif cmd == "/unlink":
             store.unlink_tg(ctx)
             ACTIVE.pop(chat, None)

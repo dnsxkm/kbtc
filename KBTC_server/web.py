@@ -331,6 +331,11 @@ def make_handler(store):
                 except Exception as e:
                     time.sleep(1)
                     return self.send(400, {"error": str(e)})
+                if not (ctx.tg.token and ctx.tg.chat):   # 이 기기의 다른 계정이 텔레그램에 연결돼 있으면 새 계정도 같은 채팅으로
+                    chat = next((store.get(u).tg.chat for u in self.known() if u != ctx.uid and store.get(u).tg.chat), "")
+                    if chat:
+                        store.link_tg(ctx, chat)
+                        ctx.tg.send("[KBTC] 텔레그램 자동 연결 · 이 계정 알림도 여기로 와요")
                 return self.send(200, snapshot(ctx), extra=self.session(ctx.uid, self.known()))
             ctx = self.me()
             if not ctx:
@@ -364,7 +369,8 @@ def make_handler(store):
                                 + ("".join(f" · {'익절' if k.startswith('TAKE') else '손절'} {p:,.1f}" for k, p in placed))))
                 elif path == "/api/tg_link":
                     import tgbot
-                    return self.send(200, {"url": tgbot.make_link(ctx)})
+                    mine = [store.get(u) for u in self.known()] or [ctx]   # 이 기기의 계정 전부
+                    return self.send(200, {"url": tgbot.make_link([c for c in mine if c])})
                 elif path == "/api/tg_unlink":
                     store.unlink_tg(ctx)
                 elif path == "/api/logout":
