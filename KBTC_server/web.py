@@ -233,14 +233,16 @@ def briefing(ctx, amt):
             lines.append("장중엔 반대쪽이지만 종가 아니면 무시한다.")
         lines.append(f"다음 판단 {when} 뒤.")
     else:
-        title, why = {"off": ("출근 대기 중이에요 ☕︎", "[퀀트 트레이딩 시작] 눌러주시면 일할게요!"),
-                      "paused": ("잠깐 쉬는 중이에요 ☕︎", "[퀀트 트레이딩 시작] 눌러주시면 다시 일할게요!"),
-                      "hold": (f"{name[sig]} 꼭 쥐고 있어요 ♡", "신호 그대로라 더 들어가진 않을게요"),
-                      "wait9": ("아침 9시를 기다려요 ☾", "종가 확정되면 그때 들어갈게요")}[state]
-        lines = [f"신호는 {name[sig]}! 어제 종가가 50일선보다 {abs(gap):.1f}% {'위' if sig > 0 else '아래'}예요", why,
-                 f"다음 판단까지 {when} 남았어요"]
+        side, where = name[sig], "위" if sig > 0 else "아래"
+        title = f"추세는 {side}이에요 ♡"
+        lines = [f"일봉 종가 기준 50SMA보다 {abs(gap):.1f}% {where}예요"]
+        lines += {"off": ["아직 출근 전이라 포지션이 없어요 ☕︎", "[퀀트 트레이딩 시작] 눌러주시면 바로 일할게요!"],
+                  "paused": ["잠깐 쉬는 중이에요 ☕︎ 시작 누르기 전엔 안 움직여요", "신호만 차분히 지켜볼게요"],
+                  "hold": [f"여전히 {side} 쪽이 우세해요. 지금은 더 들어가진 않을게요", "차분히 지켜볼게요 ☾"],
+                  "wait9": [f"{side} 쪽이 우세해요. 9시 종가 확정되면 들어갈게요", "그 전엔 안 움직일게요"]}[state]
         if contra:
             lines.append("지금 가격은 반대쪽인데… 종가가 아니라 무시할게요")
+        lines.append(f"다음 판단까지 {when} 남았어요")
     return dict(kind="wait", title=title, lines=lines, signal=sig, gap=gap)
 
 
