@@ -47,6 +47,13 @@
   .brief .body{white-space:pre-line;font-size:12.5px}
   .brief.teto .body{font-weight:700;color:#fff}
   .brief.egen .body{color:#f3e6d8}
+  .rules summary{list-style:none;display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-size:13px;color:var(--muted);font-weight:700;letter-spacing:.03em}
+  .rules summary::-webkit-details-marker{display:none}
+  .rules summary::after{content:"▾";font-size:14px;transition:transform .2s}
+  .rules[open] summary::after{transform:rotate(180deg)}
+  .rules .rl{margin-top:10px;display:grid;gap:8px}
+  .rules .ri{background:#0c1311;border:3px solid #2a2c33;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.55}
+  .rules .ri b.k{display:block;font-size:11px;font-weight:800;color:var(--gold);margin-bottom:3px}
   .cursor{display:inline-block;width:.55em;background:currentColor;animation:blink 1s steps(1) infinite;height:1em;vertical-align:-2px}
   @keyframes blink{50%{opacity:0}}
   .row{display:flex;justify-content:space-between;align-items:center;padding:5px 0}
@@ -254,12 +261,11 @@
 <body>
 <div id="login">
   <img src="/logo.png" alt="KOREA BITCOIN">
-  <h3 style="margin:0 0 6px"><span class="exName">Binance</span> <span class="modeName">Demo</span> API 연결</h3>
-  <p class="muted" style="margin:0 0 10px;font-size:13px" id="loginSub">내 데모 계좌로 KBTC 퀀트 트레이딩을 시작해요</p>
+  <p class="muted" style="margin:0 0 12px;font-size:15px;font-weight:400" id="loginSub">자신의 계좌로 KBTC 퀀트 트레이딩을 시작하세요</p>
   <div class="seg exseg" id="exLogin"><button data-x="binance" class="on">Binance</button><button data-x="okx">OKX</button><button data-x="gate">Gate</button></div>
   <div class="seg exseg modeseg" id="mdLogin"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
   <div class="livebox" id="liveLogin">⚠️ <b>실계좌</b>는 진짜 돈으로 매매해요. 손실이 나도 되돌릴 수 없고, 레버리지 때문에 청산될 수 있어요.<br>
-    • API 키는 <b>출금 권한을 끈 채로</b> 만드세요 (Binance·OKX 는 켜져 있으면 연결을 막아요).<br>• 처음엔 <b>소액</b>으로 09:00 전환이 잘 되는지 확인하세요.
+    • API 키는 <b>출금 권한을 끈 채로</b> 만드세요 (Binance·OKX 는 켜져 있으면 연결을 막아요).<br>• 처음엔 <b>소액</b>으로 시작하는걸 권장드려요.
     <div class="ipbox"><span class="muted">키 만들 때 Trusted IP 에<br><small>3개 전부 넣기</small></span><b class="srvIp">확인 중…</b><button class="ipcopy">복사</button></div>
     <label class="chk"><input type="checkbox" id="agreeLogin"> 위 내용을 이해했고, 실계좌로 연결할게요</label></div>
   <input class="in" id="k" placeholder="API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -299,6 +305,14 @@
     </div>
   </div>
 
+  <details class="card rules" id="rules">
+    <summary>진입/익절/손절 조건</summary>
+    <div class="rl">
+      <div class="ri"><b class="k">진입</b>일봉 종가가 50일 SMA <b class="up">위</b> 마감 → <b class="up">롱</b> 진입<br>일봉 종가가 50일 SMA <b class="down">아래</b> 마감 → <b class="down">숏</b> 진입</div>
+      <div class="ri"><b class="k">익절 / 손절</b><b class="up">롱</b> · 며칠 뒤 일봉 종가가 50일 SMA <b class="down">아래</b> 마감 시, 익절 혹은 손절<br><b class="down">숏</b> · 며칠 뒤 일봉 종가가 50일 SMA <b class="up">위</b> 마감 시, 익절 혹은 손절</div>
+    </div>
+  </details>
+
   <div class="card">
     <h3>Markets</h3>
     <div class="mrow" data-go="trade"><div class="coin"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#F7931A"/><path fill="#fff" d="M23.19 14.02c.31-2.1-1.29-3.24-3.48-4l.71-2.86-1.74-.43-.69 2.78c-.46-.11-.93-.22-1.39-.33l.7-2.8-1.74-.43-.71 2.85c-.38-.09-.75-.17-1.11-.26l-2.4-.6-.46 1.86s1.29.3 1.26.31c.7.18.83.64.81 1.01l-.81 3.25c.05.01.11.03.18.06l-.18-.05-1.14 4.55c-.09.21-.3.53-.79.41.02.03-1.26-.32-1.26-.32l-.86 1.99 2.27.57c.42.11.84.21 1.25.32l-.72 2.89 1.74.43.71-2.86c.48.13.94.25 1.39.36l-.71 2.85 1.74.43.72-2.88c2.97.56 5.2.34 6.14-2.35.76-2.16-.04-3.41-1.6-4.22 1.14-.26 2-1.01 2.23-2.56zm-3.98 5.58c-.54 2.16-4.18.99-5.36.7l.96-3.83c1.18.3 4.96.88 4.4 3.13zm.54-5.61c-.49 1.97-3.52.97-4.5.72l.87-3.48c.98.25 4.15.7 3.63 2.76z"/></svg></div><div class="mn"><b>BTCUSDT</b> <span class="perp">Perp</span><small id="mBtcSig">—</small></div>
@@ -323,6 +337,8 @@
   <div class="card" id="btCard">
     <div class="ctr" id="btHead" style="cursor:pointer"><h3 style="margin:0" id="btTitle">배율별 백테스트 · BTC</h3><span class="muted" id="btArrow" style="font-size:12px;font-weight:700">펼치기 ▾</span></div>
     <div class="muted" style="font-size:12px;margin-top:4px"><span id="btRec">추천 배율 —</span> · 지금 <b id="btNow" style="color:var(--ink)">—</b></div>
+    <a id="btTrades" href="/backtest" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-size:12.5px;font-weight:800">
+      <span>📈 2022년부터 매매 내역 · 계좌 시뮬레이션 차트<span class="muted" style="display:block;font-size:11px;font-weight:600;margin-top:2px">언제 진입·익절·손절했는지, 내 비중·배율이면 계좌가 어떻게 됐는지</span></span><span class="gold">열기 ↗</span></a>
     <div id="btBody" style="display:none;margin-top:10px">
     <p class="muted" style="margin:-4px 0 8px;font-size:11.5px" id="btSub"></p>
     <table class="bt" id="btTable"></table>
@@ -459,7 +475,7 @@
   <div class="seg exseg" id="exSheet"><button data-x="binance" class="on">Binance</button><button data-x="okx">OKX</button><button data-x="gate">Gate</button></div>
   <div class="seg exseg modeseg" id="mdSheet"><button data-m="demo" class="on">Demo (모의)</button><button data-m="live">실계좌</button></div>
   <div class="livebox" id="liveSheet">⚠️ <b>실계좌</b>는 진짜 돈으로 매매해요. 손실이 나도 되돌릴 수 없고, 레버리지 때문에 청산될 수 있어요.<br>
-    • API 키는 <b>출금 권한을 끈 채로</b> 만드세요 (Binance·OKX 는 켜져 있으면 연결을 막아요).<br>• 처음엔 <b>소액</b>으로 09:00 전환이 잘 되는지 확인하세요.
+    • API 키는 <b>출금 권한을 끈 채로</b> 만드세요 (Binance·OKX 는 켜져 있으면 연결을 막아요).<br>• 처음엔 <b>소액</b>으로 시작하는걸 권장드려요.
     <div class="ipbox"><span class="muted">키 만들 때 Trusted IP 에<br><small>3개 전부 넣기</small></span><b class="srvIp">확인 중…</b><button class="ipcopy">복사</button></div>
     <label class="chk"><input type="checkbox" id="agreeSheet"> 위 내용을 이해했고, 실계좌로 연결할게요</label></div>
   <input class="in" id="k2" placeholder="API Key" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -638,9 +654,6 @@ function showHelp(){
   document.querySelector("#helpSheet .modeName").textContent = modeLabel(x, m);
 }
 function loginTitle(){
-  document.querySelector("#login .exName").textContent = EXN[EX.exLogin];
-  document.querySelector("#login .modeName").textContent = modeLabel(EX.exLogin, MD.mdLogin);
-  $("loginSub").textContent = MD.mdLogin === "live" ? "내 실계좌로 KBTC 퀀트 트레이딩을 시작해요" : "내 데모 계좌로 KBTC 퀀트 트레이딩을 시작해요";
 }
 function pickMode(segId, m){
   MD[segId] = m;
@@ -723,6 +736,10 @@ function line(svg, vals, color, w, lo, hi, W, H){
   const pts = vals.map((v, i) => `${(i / (vals.length - 1) * W).toFixed(1)},${(H - 3 - (v - lo) / r * (H - 6)).toFixed(1)}`).join(" ");
   return `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="${w}" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
 }
+
+(() => { const r = document.getElementById("rules"); if (!r) return;
+  r.open = localStorage.getItem("kbtc_rules") === "1";
+  r.addEventListener("toggle", () => localStorage.setItem("kbtc_rules", r.open ? "1" : "0")); })();
 
 function typeBriefing(b, persona){
   const box = $("brief"); box.className = "brief " + (persona === "테토" ? "teto" : "egen");
@@ -939,6 +956,7 @@ function renderBT(){
   const best = BT.rows.reduce((a, r) => r.usdt > a.usdt ? r : a), worst = BT.rows[BT.rows.length - 1];
   $("btNote").innerHTML = `• 비중 ${bw}%에서는 ${best.lev}배가 최종 잔액이 가장 크지만 낙폭 ${(best.mdd * 100).toFixed(1)}%. ` +
     `${worst.lev}배는 최대 낙폭 ${(worst.mdd * 100).toFixed(1)}%예요.<br>• 추천: 비중 ${bw}%면 <b style="color:var(--gold)">${recTxt}</b> (실노출 0.9~1.5배).`;
+  if (S) $("btTrades").href = `/backtest?w=${encodeURIComponent(S.settings.weight)}&lev=${encodeURIComponent(S.settings.leverage)}`;
   if (btFocus === undefined && S) btFocus = String(S.settings.leverage);
   drawBTChart();
   const cur = S ? S.settings.leverage : null, pc = v => (v > 0 ? "+" : "") + (v * 100).toFixed(v <= -0.99 ? 2 : 1) + "%";

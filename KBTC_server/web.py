@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import threading
@@ -47,6 +48,73 @@ def bt_weight(w):
 
 def bt_path(w):
     return os.path.join(STATIC, "bt", f"w{bt_weight(w)}.json")
+
+
+# ───────────────────────── 매매 내역 페이지 (/trades) 데이터 · 1시간 캐시 ─────────────────────────
+_hist = {"at": 0.0, "body": None}
+HIST_FROM = "2022-01-01"
+
+
+def trade_history():
+    """바이낸스 BTCUSDT 선물 확정 일봉으로 2022-01-01부터 50일선 규칙 매매를 재생한다."""
+    if _hist["body"] and time.time() - _hist["at"] < 3600:
+        return _hist["body"]
+    try:
+        rows, start = [], 1630454400000   # 2021-09-01 (50일선 계산용 여유)
+        while True:
+            u = f"https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1d&limit=1500&startTime={start}"
+            b = json.loads(urllib.request.urlopen(u, timeout=15).read())
+            rows += b
+            if len(b) < 1500:
+                break
+            start = b[-1][0] + 1
+        now = time.time() * 1000
+        rows = [r for r in rows if r[6] < now]   # 마감된 봉만
+        fund, fs = {}, 1640908800000   # 2021-12-31부터 실제 펀딩비 (8시간마다) → 날짜(UTC)별 합
+        while True:
+            u = f"https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=1000&startTime={fs}"
+            b = json.loads(urllib.request.urlopen(u, timeout=15).read())
+            for f in b:
+                k = time.strftime("%Y-%m-%d", time.gmtime(f["fundingTime"] / 1000))
+                fund[k] = fund.get(k, 0.0) + float(f["fundingRate"])
+            if len(b) < 1000:
+                break
+            fs = b[-1]["fundingTime"] + 1
+        day = lambda ms: time.strftime("%Y-%m-%d", time.gmtime(ms / 1000))
+        dt = lambda s: datetime.date.fromisoformat(s)
+        nxt = lambda s: (dt(s) + datetime.timedelta(days=1)).isoformat()   # 신호 봉 다음 날 09:00(KST)에 체결
+        closes = [float(r[4]) for r in rows]
+        first = (dt(HIST_FROM) - datetime.timedelta(days=1)).isoformat()   # 2022-01-01 09:00 첫 판단 = 전날 봉
+        candles, trades, pos = [], [], 0
+        for i, r in enumerate(rows):
+            d, c = day(r[0]), closes[i]
+            if i < 49 or d < first:
+                continue
+            sma = mean(closes[i - 49:i + 1])
+            candles.append({"date": d, "high": float(r[2]), "low": float(r[3]), "close": c, "sma50": round(sma, 1),
+                            "funding": round(fund.get(d, 0.0), 8)})
+            sig = 1 if c > sma else -1 if c < sma else pos
+            if sig != pos:
+                if trades:
+                    t = trades[-1]
+                    t.update(exit_date=nxt(d), exit=c, ret=round((c / t["entry"] - 1) * 100 * t["side"], 2))
+                trades.append({"no": len(trades) + 1, "side": sig, "entry_date": nxt(d), "entry": c})
+                pos = sig
+        last = candles[-1]
+        for t in trades:
+            open_ = "exit" not in t
+            if open_:
+                t.update(exit_date=None, exit=None, ret=round((last["close"] / t["entry"] - 1) * 100 * t["side"], 2))
+            t["result"] = "보유 중" if open_ else "익절" if t["ret"] > 0 else "손절"
+            end = t["exit_date"] or nxt(last["date"])
+            t["days"] = (dt(end) - dt(t["entry_date"])).days
+            t["side"] = "롱" if t["side"] > 0 else "숏"
+        body = json.dumps({"updated": last["date"], "candles": candles, "trades": trades}, ensure_ascii=False).encode()
+        _hist.update(at=time.time(), body=body)
+        return body
+    except Exception as e:
+        bot.log(f"매매 내역 계산 실패 · {e}")
+        return _hist["body"]
 CACHE: dict = {}
 
 
@@ -154,13 +222,16 @@ def briefing(ctx, amt):
              "paused" if st.get("paused") else "hold" if hold == sig else "wait9")
     contra = (CACHE.get("btc", last) > sma) != (sig > 0)
     if teto:
-        title, why = {"off": ("대기 중. 버튼 눌러.", "[퀀트 트레이딩 시작] 누르면 바로 간다"),
-                      "paused": ("일시정지. 대기한다.", "시작 누르기 전엔 안 움직인다"),
-                      "hold": (f"{name[sig]} 홀딩. {'상승' if sig > 0 else '하락'} 추세 견고해보임.", "신호 그대로다. 추가 진입 없음"),
-                      "wait9": ("9시까지 대기.", "종가 확정 전엔 안 움직인다")}[state]
-        lines = [f"신호 {name[sig]}. 종가가 50일선 {abs(gap):.1f}% {'위' if sig > 0 else '아래'}다", why, f"다음 판단 {when} 뒤"]
+        side, where = name[sig], "위" if sig > 0 else "아래"
+        title = f"추세는 {side}."
+        lines = [f"일봉 종가 기준 50SMA {abs(gap):.1f}% {where}임."]
+        lines += {"off": ["아직 대기 중. 포지션 없음.", "[퀀트 트레이딩 시작] 누르면 바로 간다."],
+                  "paused": ["일시정지 상태. 시작 누르기 전엔 안 움직인다.", "신호만 차분히 지켜보겠음."],
+                  "hold": [f"여전히 {side} 우세. 현재로선 추가 진입은 없다.", "차분히 지켜보겠음."],
+                  "wait9": [f"{side} 우세. 9시 종가 확정되면 들어간다.", "그 전엔 안 움직인다."]}[state]
         if contra:
-            lines.append("장중 흔들림? 종가 아니면 무시한다")
+            lines.append("장중엔 반대쪽이지만 종가 아니면 무시한다.")
+        lines.append(f"다음 판단 {when} 뒤.")
     else:
         title, why = {"off": ("출근 대기 중이에요 ☕︎", "[퀀트 트레이딩 시작] 눌러주시면 일할게요!"),
                       "paused": ("잠깐 쉬는 중이에요 ☕︎", "[퀀트 트레이딩 시작] 눌러주시면 다시 일할게요!"),
@@ -323,13 +394,17 @@ def make_handler(store):
                     p = os.path.join(STATIC, "backtest_btc_w30.json")
                 with open(p, "rb") as f:
                     return self.send(200, f.read(), "application/json; charset=utf-8")
+            if path == "/trades.json":   # 매매 내역 페이지 데이터 (로그인 불필요, 공개 시세만)
+                body = trade_history()
+                return self.send(200, body, "application/json; charset=utf-8") if body else self.send(503, {"error": "잠시 후 다시"})
             if path == "/api/ip":
                 return self.send(200, server_ip())
             if path == "/healthz":
                 return self.send(200, {"ok": True, "users": len(store.all())})
             files = {"/": ("index.html", "text/html; charset=utf-8"), "/manifest.json": ("manifest.json", "application/manifest+json"),
                      "/logo.png": ("logo.png", "image/png"), "/icon.png": ("icon.png", "image/png"),
-                     "/backtest.json": ("backtest_btc_w30.json", "application/json; charset=utf-8"), "/backtest.png": ("backtest.png", "image/png")}
+                     "/backtest.json": ("backtest_btc_w30.json", "application/json; charset=utf-8"), "/backtest.png": ("backtest.png", "image/png"),
+                     "/trades": ("trades.html", "text/html; charset=utf-8"), "/backtest": ("trades.html", "text/html; charset=utf-8"), "/og.png": ("og.png", "image/png")}
             if path in files:
                 name, ctype = files[path]
                 with open(os.path.join(STATIC, name), "rb") as f:

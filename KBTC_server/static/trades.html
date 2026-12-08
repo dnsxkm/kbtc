@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0f">
+<title>KBTC 백테스팅 분석</title>
+<meta name="description" content="BTC 50일선 추세추종 · 2022년부터 진입·익절·손절 차트와 계좌 시뮬레이션, 횡보장 분석">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="KBTC">
+<meta property="og:title" content="KBTC 백테스팅 분석">
+<meta property="og:description" content="BTC 50일선 추세추종 · 2022년부터 진입·익절·손절 차트와 계좌 시뮬레이션, 횡보장 분석">
+<meta property="og:url" content="https://kbtc-bot-production.up.railway.app/backtest">
+<link rel="canonical" href="https://kbtc-bot-production.up.railway.app/backtest">
+<meta property="og:image" content="https://kbtc-bot-production.up.railway.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="KBTC 백테스팅 분석">
+<meta name="twitter:image" content="https://kbtc-bot-production.up.railway.app/og.png">
+<link rel="icon" href="/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<style>
+  :root{--bg:#141414;--panel:#1c1c1c;--card:#161616;--line:#2c2c2c;--ink:#ececec;--muted:#9b9b9b;--gold:#e0a64a;--up:#6dbf72;--down:#e5737f;
+        --serif:"Noto Serif KR","AppleMyungjo","Nanum Myeongjo",Georgia,serif}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+       padding:calc(env(safe-area-inset-top) + 16px) 16px 40px}
+  .wrap{max-width:1200px;margin:0 auto}
+  a.back{color:var(--muted);text-decoration:none;font-size:13px}
+  h1{font-family:var(--serif);font-weight:400;font-size:28px;margin:14px 0 6px;letter-spacing:-.01em}
+  h2{font-size:17px;font-weight:500;margin:32px 0 8px}
+  .muted{color:var(--muted)} .up{color:var(--up)} .down{color:var(--down)} .gold{color:var(--gold)}
+  .lead{color:var(--muted);margin:0 0 16px}
+  .lead b{color:var(--ink);font-weight:700}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+  .card h3{margin:0 0 8px;font-size:12.5px;color:var(--muted);font-weight:500}
+  .big{font-family:var(--serif);font-weight:400;font-size:28px;line-height:1.25;font-variant-numeric:tabular-nums}
+  .sub{font-size:12.5px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
+  .ctrl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:8px 0 12px}
+  .field{display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:var(--muted);font-weight:500}
+  .field .row{display:flex;justify-content:space-between;align-items:baseline}
+  .field b{color:var(--ink);font-size:16px;font-weight:500}
+  .field input[type=number]{font:inherit;font-size:17px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;width:100%}
+  .field input[type=range]{width:100%;accent-color:var(--ink)}
+  .warn{color:var(--down);margin:0 0 10px}
+  .warn:empty{display:none}
+  .years{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+  .years button{font:inherit;font-size:13px;font-weight:500;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:5px 14px;cursor:pointer}
+  .years button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted);margin:0 0 4px;align-items:center}
+  .legend i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;border-radius:2px}
+  .legend .box{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;vertical-align:-2px}
+  .legend .lab{color:var(--ink);font-weight:600}
+  .chart{position:relative}
+  .chart.price{min-height:300px;margin-top:8px;border-radius:12px 12px 0 0}
+  .chart.acct{min-height:200px;border-top:1px solid var(--line);border-radius:0 0 12px 12px}
+  .chart svg{display:block;touch-action:pan-y}
+  .chart svg text{fill:var(--muted);font-size:11px}
+  .chart svg rect.hit{touch-action:pan-y;cursor:crosshair}
+  .nav{position:relative;margin:0 0 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 0 2px;user-select:none;-webkit-user-select:none}
+  .nav svg{display:block;touch-action:none}
+  .nav .selection{fill:#ececec;fill-opacity:.07;stroke:#8a8a8a;stroke-opacity:.6}
+  .nav .handle{fill:#3a3a3a;fill-opacity:1;rx:4}
+  .nav-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12px;color:var(--muted);margin:0 0 4px}
+  .nav-head b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+  .scrub{position:relative;height:64px;margin-top:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:ew-resize;user-select:none;-webkit-user-select:none}
+  .scrub svg{display:block}
+  .scrub-hint{font-size:12px;color:var(--muted);margin:6px 0 0}
+  .tip{position:absolute;pointer-events:none;z-index:2;background:#232323;border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.45);border-radius:10px;padding:8px 12px;font-size:12px;line-height:1.55;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:200px}
+  .tip .hd{display:flex;justify-content:space-between;align-items:center;gap:14px;font-weight:600;font-size:13.5px;margin-bottom:4px}
+  .tip .kv{display:grid;grid-template-columns:auto 1fr;gap:1px 14px}
+  .tip .k{color:var(--muted)}
+  .tip .day{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+  .chip{display:inline-block;font-size:11.5px;padding:0 9px;border-radius:99px;border:1px solid currentColor;font-weight:500}
+  .chip.ok{color:var(--up)} .chip.bad{color:var(--down)} .chip.open{color:var(--muted)}
+  .note{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}
+  .tw{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th{text-align:left;color:var(--muted);font-weight:500;font-size:12px;border-bottom:1px solid var(--line);padding:8px 10px;white-space:nowrap}
+  td{border-bottom:1px solid var(--line);padding:8px 10px;white-space:nowrap}
+  .r{text-align:right}
+  .insight{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;padding:16px 20px;margin:0 0 18px;line-height:1.7}
+  .insight h3{margin:0 0 8px;font-size:15px;font-weight:600}
+  .insight p{margin:4px 0}
+  .insight .tag{display:inline-block;min-width:44px;font-weight:600}
+  .insight .todo{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">← KBTC 앱으로</a>
+  <h1>KBTC 매매 내역 · 2022년부터</h1>
+  <p class="lead"><b>진입 기준</b> : 일봉 종가가 50일 SMA 위 마감 → 롱 진입 · 아래 마감 → 숏 진입<br>
+    <b>익절 / 손절 기준</b> : 롱 기준 = 며칠 뒤 일봉 종가가 50일 SMA 아래 마감 시, 익절 혹은 손절<br>
+    <span style="visibility:hidden"><b>익절 / 손절 기준</b> : </span>숏 기준 = 며칠 뒤 일봉 종가가 50일 SMA 위 마감 시, 익절 혹은 손절<br>
+    2022-01-01부터 <b id="sTotal">—</b>번 매매해 <b class="up" id="sWins">—</b>번 익절, <b class="down" id="sLosses">—</b>번 손절했어요. <span id="sUpd"></span></p>
+
+  <div class="insight" id="insight">
+    <h3>분석 결과</h3>
+    <p><span class="tag up">장점</span> 큰 추세가 터지면 레전드 익절로 마무리함. (예: +55%, +51%, +48%, +41%)</p>
+    <p><span class="tag down">단점</span> 큰 추세를 익절하고 나면 다음 진입은 대개 약 1~6달의 "횡보장"으로 이어짐 (가장 길었던 건 약 6달 · 2024년 4~10월). 이 동안 롱/숏을 반복하다가 손실이 커지는 경우가 발생함. (예: 2022년 7월 ~ 2023년 1월 14번 매매, 가격 기준 합계 -47%)</p>
+    <p class="todo"><span class="tag gold">남은 과제</span> 횡보장을 판단하고 피하는 알고리즘 개발</p>
+  </div>
+
+  <div class="tiles">
+    <div class="card"><h3>총 매매 횟수</h3><div class="big" id="tClosed">—</div><div class="sub" id="tRange">—</div></div>
+    <div class="card"><h3>익절</h3><div class="big up" id="tWins">—</div><div class="sub">평균 <span id="tWinAvg">—</span></div></div>
+    <div class="card"><h3>손절</h3><div class="big down" id="tLosses">—</div><div class="sub">평균 <span id="tLossAvg">—</span></div></div>
+    <div class="card"><h3>현재 포지션</h3><div class="big" id="tOpen">—</div><div class="sub" id="tOpenSub">—</div></div>
+  </div>
+
+  <h2>BTC 차트와 계좌를 같이 보기</h2>
+  <p class="note" style="margin-top:0">위는 BTC 일봉과 KBTC 매매, 바로 아래는 그 매매를 그대로 따라 했을 때의 계좌예요. 진입할 때마다 그때 계좌 × 투입 비중 × 배율만큼 들어가서 복리로 굴러가요. 값을 바꾸면 바로 다시 계산돼요.</p>
+  <div class="ctrl">
+    <label class="field"><span>시드 (USDT)</span><input type="number" min="1" step="100" inputmode="decimal" id="inSeed"></label>
+    <label class="field"><span class="row"><span>투입 비중</span><b id="vW">—</b></span><input type="range" min="5" max="100" step="5" id="inW"></label>
+    <label class="field"><span class="row"><span>배율</span><b id="vL">—</b></span><input type="range" min="1" max="20" step="1" id="inL"></label>
+    <div class="field"><span>실제 노출 (비중 × 배율)</span><b id="vE">—</b></div>
+  </div>
+  <p class="warn" id="liq"></p>
+  <div class="tiles">
+    <div class="card"><h3>지금 계좌</h3><div class="big" id="aFinal">—</div><div class="sub">시작 <span id="aSeed">—</span> USDT</div><div class="sub" id="aCost">—</div></div>
+    <div class="card"><h3>총 수익률</h3><div class="big" id="aRet">—</div><div class="sub">BTC 그냥 보유 <span id="aHold">—</span></div></div>
+    <div class="card"><h3>최대 낙폭 (고점 대비)</h3><div class="big down" id="aMdd">—</div><div class="sub"><span id="aMddDate">—</span> 바닥</div></div>
+    <div class="card"><h3>계좌 시드 최고점</h3><div class="big" id="aPeak">—</div><div class="sub" id="aPeakDate">—</div></div>
+  </div>
+
+  <div class="years" id="years">
+    <button data-y="all" class="on">전체</button><button data-y="2022">2022</button><button data-y="2023">2023</button>
+    <button data-y="2024">2024</button><button data-y="2025">2025</button><button data-y="2026">2026</button>
+  </div>
+  <div class="legend">
+    <span class="lab">위 · BTC</span>
+    <span><i style="background:var(--ink)"></i>종가</span>
+    <span><i style="background:var(--gold)"></i>50일선</span>
+    <span><b class="up">▲</b> 롱 진입 · <b class="down">▼</b> 숏 진입</span>
+    <span><b class="box" style="background:var(--up);opacity:.3"></b>익절로 끝난 구간</span>
+    <span><b class="box" style="background:var(--down);opacity:.3"></b>손절로 끝난 구간</span>
+  </div>
+  <div class="legend">
+    <span class="lab">아래 · 계좌</span>
+    <span><i style="background:var(--ink)"></i>KBTC 계좌</span>
+    <span><i style="background:var(--muted)"></i>같은 시드로 BTC 그냥 보유</span>
+    <span><i style="background:var(--gold)"></i>시드 (원금선)</span>
+  </div>
+  <div class="chart price" id="cPrice"></div>
+  <div class="chart acct" id="cAcct"></div>
+  <div class="scrub" id="scrub" aria-label="날짜 이동 바"></div>
+  <p class="scrub-hint">↔ 손가락으로는 이 바를 좌우로 끌어 보세요. 손가락이 차트를 가리지 않고, 위 두 차트에 그날 익절·손절과 계좌가 그대로 떠요.</p>
+  <div class="nav-head" style="margin-top:14px"><span>기간 선택 · 양쪽 손잡이를 끌거나 가운데를 잡아 옮기세요</span><b id="navLab">—</b></div>
+  <div class="nav" id="nav"></div>
+  <p class="note">마우스를 올리거나 아래 바를 손가락으로 끌면 위아래가 같은 날을 함께 보여줘요. 작은 숫자는 매매가 끝난 자리의 BTC 가격 수익률이에요(전체 보기에서는 ±10% 이상만, 연도를 고르면 전부).<br>
+    진입·청산 가격은 신호가 나온 날의 종가(= 다음 날 09:00 가격)예요. 계좌는 앱 백테스트와 같은 기준으로 진입·청산 때마다 수수료 0.05% + 슬리피지 0.02%를 빼고, 바이낸스의 실제 펀딩비(8시간마다)를 그날 포지션 크기에 맞춰 반영해요. 장중 고가·저가 기준으로 계좌가 0 이하가 되는 날은 강제청산으로 보고 그 뒤는 0으로 둬요. 과거 결과일 뿐 미래 수익을 보장하지 않아요.</p>
+
+  <h2>매매 목록</h2>
+  <div class="tw"><table>
+    <thead><tr><th>#</th><th>방향</th><th>진입일</th><th class="r">진입가</th><th>청산일</th><th class="r">청산가</th><th class="r">가격 수익률</th><th>결과</th><th class="r">보유일</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="9" class="muted">불러오는 중…</td></tr></tbody>
+  </table></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const pct = (v) => v == null ? '—' : (v > 0 ? '+' : '') + (+v).toFixed(2) + '%';
+const fmtP = (v) => v == null ? '—' : d3.format(',.0f')(+v);
+const fmtD = d3.utcFormat('%Y-%m-%d'), parse = d3.utcParse('%Y-%m-%d');
+const chipCls = (r) => 'chip ' + (r === '익절' ? 'ok' : r === '손절' ? 'bad' : 'open');
+const col = (r) => r.result === '익절' ? 'var(--up)' : r.result === '손절' ? 'var(--down)' : 'var(--muted)';
+const mk = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; };
+const M = {l: 56, r: 16};
+const COST = 0.0007;   // 거래소 수수료 0.05% + 슬리피지 0.02% (진입·청산 때마다, 앱 백테스트와 같음)
+
+const q = new URLSearchParams(location.search);
+const clamp = (v, lo, hi, d) => { v = Number(v); return v > 0 ? Math.min(hi, Math.max(lo, v)) : d; };
+const P = {seed: clamp(q.get('seed'), 1, 1e12, 1000), weight: clamp(q.get('w'), 5, 100, 30), lev: clamp(q.get('lev'), 1, 20, 3)};
+P.weight = Math.round(P.weight / 5) * 5;
+let DATA = null, EQ = [], YEAR = 'all', RANGE = null;   // RANGE = ['YYYY-MM-DD', 'YYYY-MM-DD'] (null = 전체)
+const SYNC = {};
+let PTYPE = 'mouse';
+const hoverAll = (d, src, py) => Object.values(SYNC).forEach((f) => f(d, src, py));
+const inYear = (d) => !RANGE || (String(d) >= RANGE[0] && String(d) <= RANGE[1]);
+const spanDays = () => RANGE ? (Date.parse(RANGE[1]) - Date.parse(RANGE[0])) / 864e5 : 9999;
+
+function simulate() {
+  const seed = P.seed, w = P.weight / 100, lev = P.lev;
+  const prevDay = (s) => new Date(Date.parse(s + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+  const sig = new Map(DATA.trades.map((t) => [prevDay(t.entry_date), t]));
+  const c0 = DATA.candles[0].close;
+  let eq = seed, pos = null, dead = false, fees = 0, funds = 0;
+  EQ = DATA.candles.map((c) => {
+    let val = eq;
+    if (pos && !dead) {
+      const f = pos.n * (c.close / pos.entry) * (c.funding || 0) * pos.side;   // 롱은 내고 숏은 받음 (음수 펀딩이면 반대)
+      pos.cash -= f; funds += f;
+      const worst = pos.side > 0 ? c.low : c.high;
+      if (pos.cash + pos.n * pos.side * (worst / pos.entry - 1) <= 0) { dead = true; eq = 0; pos = null; }
+      else val = pos.cash + pos.n * pos.side * (c.close / pos.entry - 1);
+    }
+    if (dead) val = 0;
+    const t = sig.get(c.date);
+    if (t && !dead) {
+      if (pos) { const fx = pos.n * (c.close / pos.entry) * COST; val -= fx; fees += fx; }   // 청산 수수료
+      const start = val, n = val * w * lev, fe = n * COST; fees += fe;                         // 진입 수수료
+      eq = val - fe;
+      pos = {no: t.no, side: t.side === '롱' ? 1 : -1, entry: c.close, base: start, cash: eq, n};
+      val = eq;
+    }
+    return {date: c.date, d: parse(c.date), v: val, h: seed * c.close / c0, no: pos ? pos.no : null, base: pos ? pos.base : null};
+  });
+  $('aCost').textContent = `수수료 ${fmtP(fees)} · 펀딩비 ${funds >= 0 ? fmtP(funds) + ' 냄' : fmtP(-funds) + ' 받음'}`;
+  let peak = -1, peakDate = '', mdd = 0, mddDate = '—', liq = '';
+  for (const r of EQ) {
+    if (r.v > peak) { peak = r.v; peakDate = r.date; }
+    const dd = peak > 0 ? (r.v / peak - 1) * 100 : 0;
+    if (dd < mdd) { mdd = dd; mddDate = r.date; }
+    if (!liq && r.v <= 0) liq = r.date;
+  }
+  const last = EQ[EQ.length - 1], ret = (last.v / seed - 1) * 100;
+  $('aFinal').textContent = fmtP(last.v);
+  $('aSeed').textContent = fmtP(seed);
+  $('aRet').textContent = pct(ret); $('aRet').className = 'big ' + (ret >= 0 ? 'up' : 'down');
+  $('aHold').textContent = pct((last.h / seed - 1) * 100);
+  $('aMdd').textContent = pct(mdd); $('aMddDate').textContent = mddDate;
+  $('aPeak').textContent = fmtP(peak); $('aPeakDate').textContent = peakDate;
+  $('liq').textContent = liq ? `⚠ 이 설정이면 ${liq}에 계좌가 0이 돼서 강제청산돼요. 그 뒤로는 매매할 돈이 없어요.` : '';
+  $('vW').textContent = P.weight + '%'; $('vL').textContent = P.lev + '배';
+  $('vE').textContent = '시드의 ' + (P.weight * P.lev / 100).toFixed(2) + '배';
+}
+
+function drawPrice() {
+  const el = $('cPrice'); el.replaceChildren(); delete SYNC.price;
+  const rows = DATA.candles.filter((r) => r.date >= '2022-01-01' && inYear(r.date)).map((r) => ({d: parse(r.date), c: r.close, s: r.sma50}));
+  if (!rows.length) return;
+  const firstDate = rows[0].d, lastDate = rows[rows.length - 1].d, zoom = spanDays() <= 400;
+  const trades = DATA.trades.map((r) => ({...r, a: parse(r.entry_date), b: r.exit_date ? parse(r.exit_date) : lastDate}))
+    .filter((r) => r.b >= firstDate && r.a <= lastDate);
+  const W = Math.max(300, el.clientWidth), H = Math.round(Math.max(280, Math.min(480, W * 0.42)));
+  const m = {l: M.l, r: M.r, t: 22, b: 6};
+  const svg = d3.select(el).append('svg').attr('width', W).attr('height', H);
+  const y = d3.scaleLinear().domain([d3.min(rows, (r) => Math.min(r.c, r.s)) * 0.92, d3.max(rows, (r) => Math.max(r.c, r.s)) * 1.08]).nice().range([H - m.b, m.t]);
+  const x = d3.scaleUtc().domain([firstDate, lastDate]).range([m.l, W - m.r]);
+  const bands = svg.append('g').selectAll('rect').data(trades).join('rect')
+    .attr('x', (r) => x(r.a < firstDate ? firstDate : r.a)).attr('y', m.t)
+    .attr('width', (r) => Math.max(1, x(r.b > lastDate ? lastDate : r.b) - x(r.a < firstDate ? firstDate : r.a)))
+    .attr('height', H - m.b - m.t).style('fill', col).style('opacity', 0.09);
+  svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1', m.l).attr('x2', W - m.r)
+    .attr('y1', (v) => y(v)).attr('y2', (v) => y(v)).style('stroke', '#232323');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(d3.format('~s')));
+  svg.selectAll('.domain, .tick line').style('stroke', '#3a3a3a');
+  svg.append('text').attr('x', m.l + 6).attr('y', 14).text('BTC 가격 (USDT)');
+  svg.append('path').datum(rows).attr('fill', 'none').style('stroke', 'var(--gold)').attr('stroke-width', 2).attr('d', d3.line().x((r) => x(r.d)).y((r) => y(r.s)));
+  svg.append('path').datum(rows).attr('fill', 'none').style('stroke', 'var(--ink)').attr('stroke-width', 1.3).style('opacity', 0.85).attr('d', d3.line().x((r) => x(r.d)).y((r) => y(r.c)));
+  svg.append('g').selectAll('path').data(trades.filter((r) => r.a >= firstDate)).join('path')
+    .attr('d', d3.symbol(d3.symbolTriangle, zoom ? 70 : 34)())
+    .attr('transform', (r) => `translate(${x(r.a)},${y(r.entry) + (r.side === '롱' ? 1 : -1) * (zoom ? 15 : 11)}) rotate(${r.side === '롱' ? 0 : 180})`)
+    .style('fill', (r) => r.side === '롱' ? 'var(--up)' : 'var(--down)');
+  const lanes = {up: [-1e9, -1e9], dn: [-1e9, -1e9]};
+  trades.filter((r) => r.exit_date && r.b >= firstDate && r.b <= lastDate && (zoom || Math.abs(r.ret) >= 10)).forEach((r) => {
+    const up = r.ret > 0, px = x(r.b), lane = lanes[up ? 'up' : 'dn'];
+    const lv = lane.findIndex((v) => px - v > (zoom ? 30 : 26)); if (lv < 0) return;
+    lane[lv] = px;
+    const yy = Math.max(m.t + 8, Math.min(H - m.b - 3, y(r.exit) + (up ? -(26 + lv * 11) : (34 + lv * 11))));
+    svg.append('text').attr('x', px).attr('y', yy).attr('text-anchor', 'middle').style('fill', col(r)).style('font-size', '10px')
+      .style('pointer-events', 'none').text((up ? '+' : '') + r.ret.toFixed(1) + '%');
+  });
+  const tip = mk('div', 'tip'); tip.hidden = true; el.appendChild(tip);
+  const guide = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', '#6b6f78').style('opacity', 0);
+  const dot = svg.append('circle').attr('r', 3.5).style('fill', 'var(--ink)').style('opacity', 0);
+  const bis = d3.bisector((r) => r.d).center;
+  const hide = () => { tip.hidden = true; guide.style('opacity', 0); dot.style('opacity', 0); bands.style('opacity', 0.09); };
+  SYNC.price = (d, src, py) => {
+    if (!d) return hide();
+    const r = rows[bis(rows, d)]; if (!r || Math.abs(r.d - d) > 864e5) return hide();
+    const tr = trades.find((q) => q.a <= r.d && (q.exit_date ? r.d < q.b : true));
+    guide.attr('x1', x(r.d)).attr('x2', x(r.d)).style('opacity', 1);
+    dot.attr('cx', x(r.d)).attr('cy', y(r.c)).style('opacity', 1);
+    bands.style('opacity', (q) => q === tr ? 0.28 : 0.07);
+    tip.replaceChildren();
+    const gap = (r.c / r.s - 1) * 100;
+    const hd = mk('div', 'hd'); hd.append(mk('span', null, fmtD(r.d)), mk('span', null, `종가 ${fmtP(r.c)}`));
+    const kv = mk('div', 'kv'); kv.append(mk('span', 'k', '50일선'), mk('span', null, `${fmtP(r.s)} (종가가 ${gap >= 0 ? '위' : '아래'} ${Math.abs(gap).toFixed(1)}%)`));
+    tip.append(hd, kv);
+    if (tr) {
+      const kv2 = mk('div', 'kv day'), head = mk('span');
+      head.append(`#${tr.no} ${tr.side} `, mk('span', chipCls(tr.result), `${tr.result} ${pct(tr.ret)}`));
+      kv2.append(mk('span', 'k', '매매'), head);
+      kv2.append(mk('span', 'k', '진입'), mk('span', null, `${tr.entry_date} · ${fmtP(tr.entry)}`));
+      kv2.append(mk('span', 'k', '청산'), mk('span', null, tr.exit_date ? `${tr.exit_date} · ${fmtP(tr.exit)} (${tr.days}일)` : `아직 보유 중 (${tr.days}일째)`));
+      tip.append(kv2);
+    }
+    tip.hidden = false;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let lx = x(r.d) + 14; if (lx + tw > W) lx = x(r.d) - tw - 14; lx = Math.max(0, lx);
+    tip.style.left = lx + 'px';
+    tip.style.top = (src === 'price' && py != null ? Math.max(m.t, Math.min(H - m.b - th, py - th / 2)) : m.t + 2) + 'px';
+  };
+  const move = (ev) => { const [px, py] = d3.pointer(ev, svg.node()); const r = rows[bis(rows, x.invert(px))]; if (r) hoverAll(r.d, 'price', py); };
+  const start = (ev) => { PTYPE = ev.pointerType || 'mouse'; move(ev); };
+  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .attr('class', 'hit')
+    .on('pointermove', (ev) => { PTYPE = ev.pointerType || 'mouse'; move(ev); }).on('pointerdown', start)
+    .on('pointerleave', () => { if (PTYPE === 'mouse') hoverAll(null); });
+}
+
+function drawAcct() {
+  const el = $('cAcct'); el.replaceChildren(); delete SYNC.acct;
+  const seed = P.seed;
+  const rows = EQ.filter((r) => r.date >= '2022-01-01' && inYear(r.date));
+  if (!rows.length) return;
+  const W = Math.max(300, el.clientWidth), H = Math.round(Math.max(190, Math.min(300, W * 0.26)));
+  const m = {l: M.l, r: M.r, t: 22, b: 26};
+  const svg = d3.select(el).append('svg').attr('width', W).attr('height', H);
+  const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => Math.max(r.v, r.h, seed)) * 1.08]).nice().range([H - m.b, m.t]);
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.d)).range([m.l, W - m.r]);
+  svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', W - m.r)
+    .attr('y1', (v) => y(v)).attr('y2', (v) => y(v)).style('stroke', '#232323');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('~s')));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(W / 110))));
+  svg.selectAll('.domain, .tick line').style('stroke', '#3a3a3a');
+  svg.append('text').attr('x', m.l + 6).attr('y', 14).text('계좌 (USDT)');
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(seed)).attr('y2', y(seed)).style('stroke', 'var(--gold)').attr('stroke-dasharray', '4 4').style('opacity', 0.8);
+  svg.append('path').datum(rows).attr('fill', 'none').style('stroke', 'var(--muted)').attr('stroke-width', 1.2).attr('d', d3.line().x((r) => x(r.d)).y((r) => y(r.h)));
+  svg.append('path').datum(rows).attr('fill', 'none').style('stroke', 'var(--ink)').attr('stroke-width', 2).attr('d', d3.line().x((r) => x(r.d)).y((r) => y(r.v)));
+  const tip = mk('div', 'tip'); tip.hidden = true; el.appendChild(tip);
+  const guide = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', '#6b6f78').style('opacity', 0);
+  const dot = svg.append('circle').attr('r', 4).style('fill', 'var(--ink)').style('opacity', 0);
+  const bis = d3.bisector((r) => r.d).center;
+  const hide = () => { tip.hidden = true; guide.style('opacity', 0); dot.style('opacity', 0); };
+  SYNC.acct = (d, src, py) => {
+    if (!d) return hide();
+    const r = rows[bis(rows, d)]; if (!r || Math.abs(r.d - d) > 864e5) return hide();
+    guide.attr('x1', x(r.d)).attr('x2', x(r.d)).style('opacity', 1);
+    dot.attr('cx', x(r.d)).attr('cy', y(r.v)).style('opacity', 1);
+    const ret = (r.v / seed - 1) * 100, hret = (r.h / seed - 1) * 100;
+    tip.replaceChildren();
+    const hd = mk('div', 'hd'); hd.append(mk('span', null, `계좌 ${fmtP(r.v)} USDT`), mk('span', 'chip ' + (ret >= 0 ? 'ok' : 'bad'), '시작 시드 대비 ' + pct(ret)));
+    const kv = mk('div', 'kv');
+    if (r.no != null && r.base) {
+      const t = (r.v / r.base - 1) * 100;
+      kv.append(mk('span', 'k', `이번 매매 #${r.no}`), mk('span', t >= 0 ? 'up' : 'down', `${pct(t)} (${fmtP(r.base)} → ${fmtP(r.v)})`));
+    }
+    kv.append(mk('span', 'k', 'BTC 그냥 보유'), mk('span', null, `${fmtP(r.h)} USDT (${pct(hret)})`));
+    tip.append(hd, kv);
+    tip.hidden = false;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let lx = x(r.d) + 14; if (lx + tw > W) lx = x(r.d) - tw - 14; lx = Math.max(0, lx);
+    const ty = src === 'acct' && py != null ? py - th / 2 : (y(r.v) < H / 2 ? y(r.v) + 12 : y(r.v) - th - 12);
+    tip.style.left = lx + 'px'; tip.style.top = Math.max(m.t, Math.min(H - m.b - th, ty)) + 'px';
+  };
+  const move = (ev) => { const [px, py] = d3.pointer(ev, svg.node()); const r = rows[bis(rows, x.invert(px))]; if (r) hoverAll(r.d, 'acct', py); };
+  const start = (ev) => { PTYPE = ev.pointerType || 'mouse'; move(ev); };
+  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .attr('class', 'hit')
+    .on('pointermove', (ev) => { PTYPE = ev.pointerType || 'mouse'; move(ev); }).on('pointerdown', start)
+    .on('pointerleave', () => { if (PTYPE === 'mouse') hoverAll(null); });
+  drawScrub(rows.map((r) => r.d), x, W);
+}
+
+function drawScrub(dates, x, W) {
+  const el = $('scrub'); el.replaceChildren(); delete SYNC.scrub;
+  const H = 64, mid = 36;
+  const svg = d3.select(el).append('svg').attr('width', W - 2).attr('height', H - 2);
+  svg.append('line').attr('x1', x.range()[0]).attr('x2', x.range()[1]).attr('y1', mid).attr('y2', mid).style('stroke', '#3a3a3a').attr('stroke-width', 4).attr('stroke-linecap', 'round');
+  const ticks = x.ticks(Math.max(3, Math.floor(W / 140)));
+  svg.append('g').selectAll('text').data(ticks).join('text').attr('x', (d) => x(d)).attr('y', H - 5).attr('text-anchor', 'middle')
+    .style('font-size', '10px').text(d3.utcFormat(spanDays() > 800 ? '%Y' : '%y.%m'));
+  const g = svg.append('g').style('opacity', 0);
+  g.append('line').attr('y1', 22).attr('y2', H - 18).style('stroke', 'var(--ink)').attr('stroke-width', 1.5);
+  g.append('circle').attr('cy', mid).attr('r', 8).style('fill', 'var(--ink)');
+  const lab = svg.append('text').attr('y', 14).attr('text-anchor', 'middle').style('fill', 'var(--ink)').style('font-size', '11px').style('font-weight', 600);
+  const bis = d3.bisector((d) => d).center;
+  SYNC.scrub = (d) => {
+    if (!d) { g.style('opacity', 0); lab.text(''); return; }
+    const dd = dates[bis(dates, d)], px = x(dd);
+    g.attr('transform', `translate(${px},0)`).style('opacity', 1);
+    lab.attr('x', Math.max(40, Math.min(W - 42, px))).text(fmtD(dd));
+  };
+  let on = false;
+  const go = (ev) => { const [px] = d3.pointer(ev, svg.node()); const dd = dates[bis(dates, x.invert(px))]; if (dd) { PTYPE = 'scrub'; hoverAll(dd, 'scrub', null); } };
+  el.onpointerdown = (ev) => { on = true; try { el.setPointerCapture(ev.pointerId); } catch (e) {} go(ev); };
+  el.onpointermove = (ev) => { if (on || ev.pointerType === 'mouse') go(ev); };
+  el.onpointerup = el.onpointercancel = () => { on = false; };
+}
+
+function drawRows() {
+  const tb = $('rows'); tb.replaceChildren();
+  DATA.trades.filter((r) => !RANGE || ((r.exit_date || '9999') >= RANGE[0] && r.entry_date <= RANGE[1])).forEach((r) => {
+    const tr = tb.insertRow();
+    const cell = (v, cls) => { const td = tr.insertCell(); td.textContent = v; if (cls) td.className = cls; return td; };
+    cell(r.no); cell(r.side, r.side === '롱' ? 'up' : 'down'); cell(r.entry_date); cell(fmtP(r.entry), 'r');
+    cell(r.exit_date || '—'); cell(r.exit == null ? '—' : fmtP(r.exit), 'r');
+    cell(pct(r.ret), 'r ' + (r.ret > 0 ? 'up' : 'down'));
+    tr.insertCell().append(mk('span', chipCls(r.result), r.result));
+    cell(r.days, 'r');
+  });
+}
+
+function summary() {
+  const t = DATA.trades, closed = t.filter((x) => x.result !== '보유 중');
+  const w = closed.filter((x) => x.ret > 0), l = closed.filter((x) => x.ret <= 0);
+  const avg = (a) => a.length ? a.reduce((s, x) => s + x.ret, 0) / a.length : null;
+  const open = t.find((x) => x.result === '보유 중');
+  $('sTotal').textContent = t.length; $('sWins').textContent = w.length; $('sLosses').textContent = l.length;
+  $('sUpd').textContent = `(${DATA.updated} 일봉까지)`;
+  $('tClosed').textContent = t.length; $('tRange').textContent = `2022-01-01 ~ ${DATA.updated} 일봉`;
+  $('tWins').textContent = w.length; $('tWinAvg').textContent = pct(avg(w));
+  $('tLosses').textContent = l.length; $('tLossAvg').textContent = pct(avg(l));
+  $('tOpen').textContent = open ? open.side : '없음';
+  $('tOpenSub').textContent = open ? `${open.entry_date} 진입 · ${pct(open.ret)}` : '—';
+}
+
+const redrawAll = () => { if (!DATA) return; drawPrice(); drawAcct(); };
+
+$('inSeed').value = P.seed; $('inW').value = P.weight; $('inL').value = P.lev;
+[['inSeed', 'seed'], ['inW', 'weight'], ['inL', 'lev']].forEach(([id, k]) => $(id).addEventListener('input', () => {
+  const v = Number($(id).value); if (!(v > 0)) return;
+  P[k] = v; if (!DATA) return; simulate(); drawAcct();
+}));
+let NAV = null;   // {x, brush, g}
+const allDates = () => DATA.candles.filter((c) => c.date >= '2022-01-01').map((c) => c.date);
+function setRange(a, b, fromBrush) {
+  const ds = allDates(), first = ds[0], last = ds[ds.length - 1];
+  a = a < first ? first : a; b = b > last ? last : b;
+  RANGE = (a <= first && b >= last) ? null : [a, b];
+  const y = RANGE && a.slice(0, 4) === b.slice(0, 4) && a.slice(5) <= '01-01' && (b.slice(5) >= '12-31' || b === last) ? a.slice(0, 4) : RANGE ? '' : 'all';
+  document.querySelectorAll('#years button').forEach((x) => x.classList.toggle('on', x.dataset.y === y));
+  $('navLab').textContent = `${a} ~ ${b} (${Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1}일)`;
+  if (!fromBrush && NAV) { NAV.lock = true; NAV.g.call(NAV.brush.move, [NAV.x(parse(a)), NAV.x(parse(b))]); NAV.lock = false; }
+  redrawAll(); drawRows();
+}
+function drawNav() {
+  const el = $('nav'); el.replaceChildren();
+  const C = DATA.candles.filter((c) => c.date >= '2022-01-01');
+  const W = Math.max(300, el.clientWidth), H = 64, m = {l: M.l, r: M.r, t: 4, b: 18};
+  const svg = d3.select(el).append('svg').attr('width', W - 2).attr('height', H);
+  const x = d3.scaleUtc().domain([parse(C[0].date), parse(C[C.length - 1].date)]).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain(d3.extent(C, (c) => c.close)).range([H - m.b, m.t + 4]);
+  svg.append('path').datum(C).attr('fill', 'rgba(236,236,236,.08)').attr('d', d3.area().x((c) => x(parse(c.date))).y0(H - m.b).y1((c) => y(c.close)));
+  svg.append('path').datum(C).attr('fill', 'none').style('stroke', '#8a8a8a').attr('stroke-width', 1).attr('d', d3.line().x((c) => x(parse(c.date))).y((c) => y(c.close)));
+  svg.append('g').selectAll('text').data(x.ticks(Math.max(3, Math.floor(W / 120)))).join('text').attr('x', (d) => x(d)).attr('y', H - 4)
+    .attr('text-anchor', 'middle').style('font-size', '10px').text(d3.utcFormat('%Y'));
+  const brush = d3.brushX().extent([[m.l, m.t], [W - m.r, H - m.b]]).handleSize(14);
+  const g = svg.append('g').call(brush);
+  NAV = {x, brush, g, lock: false};
+  let raf = 0;
+  brush.on('brush end', (ev) => {
+    if (NAV.lock) return;
+    if (!ev.selection) { if (ev.type === 'end') setRange('2000-01-01', '2999-12-31'); return; }
+    const [a, b] = ev.selection.map((v) => fmtD(x.invert(v)));
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setRange(a, b, true));
+  });
+  const ds = allDates();
+  NAV.lock = true; g.call(brush.move, [x(parse(RANGE ? RANGE[0] : ds[0])), x(parse(RANGE ? RANGE[1] : ds[ds.length - 1]))]); NAV.lock = false;
+}
+document.querySelectorAll('#years button').forEach((b) => b.addEventListener('click', () => {
+  if (!DATA) return;
+  const y = b.dataset.y;
+  if (y === 'all') setRange('2000-01-01', '2999-12-31'); else setRange(`${y}-01-01`, `${y}-12-31`);
+}));
+let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (DATA) drawNav(); redrawAll(); }, 150); });
+
+fetch('/trades.json').then((r) => r.json()).then((j) => {
+  if (!j.candles) throw new Error(j.error || 'no data');
+  DATA = j; summary(); simulate(); drawNav(); setRange('2000-01-01', '2999-12-31');
+}).catch(() => { $('rows').replaceChildren(); $('cPrice').append(mk('p', 'note', '데이터를 불러오지 못했어요. 잠시 후 새로고침해 주세요.')); });
+</script>
+</body>
+</html>
