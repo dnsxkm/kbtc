@@ -323,7 +323,7 @@
       <div class="mp"><b id="ndx">—</b><small>&nbsp;</small></div><span class="chg" id="ndxChg">—</span></div>
   </div>
   <div class="card">
-    <h3>트레이딩 본부 · 50일선 신호</h3>
+    <h3>트레이딩 본부</h3>
     <div class="mkts">
       <div class="mkt wide"><div class="h"><span>BTCUSDT · 1D · <span class="gold" id="ma">50MA</span></span><span id="sig"></span></div>
         <div class="v" id="btc2">—</div><svg id="cBtc" viewBox="0 0 300 70" preserveAspectRatio="none"></svg></div>
@@ -332,7 +332,6 @@
       <div class="mkt"><div class="h"><span>NASDAQ</span><span id="ndxChg2"></span></div><div class="v" id="ndx2">—</div>
         <svg id="cNdx" viewBox="0 0 150 46" preserveAspectRatio="none"></svg></div>
     </div>
-    <div class="row" style="margin-top:8px"><span class="muted">펀딩비 (8h)</span><b id="fund">—</b></div>
   </div>
   <div class="card" id="btCard">
     <div class="ctr" id="btHead" style="cursor:pointer"><h3 style="margin:0" id="btTitle">배율별 백테스트 · BTC</h3><span class="muted" id="btArrow" style="font-size:12px;font-weight:700">펼치기 ▾</span></div>
@@ -804,7 +803,7 @@ function render(s){
   $("ndxLive").textContent = n.live ? "Composite · LIVE" : "Composite · 장 마감";
   $("ndx2").textContent = fmt(n.price, 0); $("ndxChg2").textContent = (n.live ? "LIVE " : "") + pct(n.chg); $("ndxChg2").className = tone(n.chg);
   $("cNdx").innerHTML = line(null, n.closes, n.chg >= 0 ? "#3ecf7a" : "#ff5f7e", 1.6, null, null, 150, 46);
-  $("fund").textContent = s.funding == null ? "—" : (s.funding * 100).toFixed(4) + "%"; $("fundT").textContent = $("fund").textContent;
+  $("fundT").textContent = s.funding == null ? "—" : (s.funding * 100).toFixed(4) + "%";
   if (b.signal) { const t = `50일선 ${b.signal > 0 ? "LONG" : "SHORT"} ${b.gap > 0 ? "+" : ""}${b.gap.toFixed(1)}%`;
     $("mBtcSig").textContent = t; $("sigT").textContent = t; $("sigT").className = b.signal > 0 ? "up" : "down"; }
   $("posN").textContent = (s.pos && s.pos.amt) ? 1 : 0;
