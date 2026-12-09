@@ -405,6 +405,17 @@ def status(cfg, ex):
           + (time.strftime('%Y-%m-%d', time.localtime(st['last_day'] / 1000)) if st.get("last_day") else "없음"))
 
 
+NET_ALERT_AFTER = 3  # 네트워크 오류가 이만큼 연속돼야 텔레그램 알림
+
+
+def is_net_error(e):
+    """타임아웃·연결 끊김·SSL 핸드셰이크 실패 같은 일시적 네트워크 오류인지. HTTP 응답 오류(키·주문 문제)는 아님."""
+    import socket, ssl
+    if isinstance(e, urllib.error.HTTPError):
+        return False
+    return isinstance(e, (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, ssl.SSLError))
+
+
 def run_forever(cfg, ex, tg, st):
     # 시작 점검: 지역 차단(HTTP 451/403)이나 키 오류를 바로 알 수 있게
     try:
@@ -429,7 +440,9 @@ def run_forever(cfg, ex, tg, st):
         for ctx in store.all():  # 서버 주인 + 폰에서 API 연결한 사용자 모두
             try:
                 decide(ctx.cfg, ctx.ex, ctx.tg, ctx.st)
-                ctx.last_err = None
+                if ctx.last_err:  # 알림을 보냈던 오류가 풀렸으면 알려 준다
+                    ctx.tg.send(f"[KBTC] ✅ 정상 연결됐습니다. (오류 해결: {ctx.last_err.removeprefix('[KBTC] 오류: ')})")
+                ctx.last_err, ctx.net_fails = None, 0
                 try:
                     import trade
                     trade.snap(ctx)
@@ -438,6 +451,12 @@ def run_forever(cfg, ex, tg, st):
             except Exception as e:
                 msg = f"[KBTC] 오류: {e}"
                 log(f"[{ctx.uid}] " + traceback.format_exc().strip().splitlines()[-1])
+                if is_net_error(e):  # 일시적 네트워크 끊김은 3번 연속(약 1분 30초)일 때만 알림
+                    ctx.net_fails = getattr(ctx, "net_fails", 0) + 1
+                    if ctx.net_fails < NET_ALERT_AFTER:
+                        continue
+                else:
+                    ctx.net_fails = 0
                 if msg != ctx.last_err or time.time() - ctx.err_at > 3600:  # 같은 오류는 1시간에 한 번
                     ctx.tg.send(msg + "\n1분 뒤 다시 시도합니다.")
                     ctx.last_err, ctx.err_at = msg, time.time()
