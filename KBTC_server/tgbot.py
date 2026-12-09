@@ -8,6 +8,7 @@
 - /start, /help: 사용법 안내 + 버튼 패널
 - 버튼(인라인 키보드)으로 상태·신호·포지션·설정·중지/시작·백테스트
 - 명령: /status /signal /position /settings /pause /resume /weight 20 /lev 5 /persona 테토 /backtest /app /users
+- 포지션 화면의 [🎯 TP/SL] [✖️ Close]: TP·SL 을 각각 수량 비율로 걸기, 비율 골라 시장가 청산(한 번 더 확인)
 - /brief: 포지션 브리핑 일정 (몇 시간마다 or 정해진 시각). state.json overrides.brief 에 저장
 TELEGRAM_CHAT_ID 가 비어 있으면 /start 보낸 채팅의 ID 를 알려준다. 연결 안 된 채팅에는 연결 방법만 안내.
 """
@@ -18,12 +19,14 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
 import secrets
 
 import kbtc_bot as bot
+import trade
 import users
 import web
 
@@ -35,6 +38,8 @@ COMMANDS = [
     ("signal", "📈 오늘 신호와 근거"),
     ("position", "💼 내 포지션·계좌"),
     ("settings", "⚙️ 비중·배율·말투 보기/변경"),
+    ("tpsl", "🎯 TP/SL 설정 (익절·손절)"),
+    ("close", "✖️ 포지션 청산 (Close)"),
     ("brief", "⏰ 포지션 브리핑 일정"),
     ("pause", "⏸ 퀀트 트레이딩 중지"),
     ("resume", "▶️ 퀀트 트레이딩 시작"),
@@ -68,6 +73,8 @@ HELP = """🇰🇷 KBTC 사용법
 /status  지금 상황 한눈에
 /signal  오늘 신호와 근거
 /position  포지션·계좌
+/tpsl  TP/SL 설정 (/tp 45000, /sl 50000 으로 가격 직접 입력)
+/close  포지션 청산 (비율 선택 → 확인)
 /settings  비중·배율·말투
 /brief  포지션 브리핑 일정 (/brief 4h, /brief 9 21, /brief off)
 /pause · /resume  중지 · 시작
@@ -185,7 +192,8 @@ def text_position(ctx):
                 f"진입가  {p['entry']:,.1f}",
                 f"시장가  {p['mark']:,.1f}",
                 f"청산가  {p['liq']:,.1f}" if p.get("liq") else "청산가  —",
-                f"미실현  {p['upnl']:+,.2f} USDT ({roe:+.2f}%)", ""]
+                f"미실현  {p['upnl']:+,.2f} USDT ({roe:+.2f}%)",
+                f"TP/SL   {_px(s.get('tpsl', {}).get('tp'))} / {_px(s.get('tpsl', {}).get('sl'))}", ""]
     else:
         out += ["포지션 없음", ""]
     out += [f"총자산      {_money(a.get('equity', 0))} USDT",
@@ -193,6 +201,143 @@ def text_position(ctx):
             f"사용 가능   {_money(a.get('avail', 0))} USDT",
             f"사용 증거금 {_money(a.get('used', 0))} USDT"]
     return "\n".join(out)
+
+
+# ───────────────────────── TP/SL · Close ─────────────────────────
+TP_PCTS, SL_PCTS, RATIOS = (2, 5, 10, 20), (1, 2, 3, 5), (0.25, 0.5, 0.75, 1.0)
+DRAFT = {}   # (chat, uid) → 텔레그램에서 고르는 중인 TP/SL
+
+
+def _px(v):
+    return f"{v:,.1f}" if v else "—"
+
+
+def _pct(r):
+    return f"{float(r) * 100:g}%"
+
+
+def pos_kb(ctx, many, has_pos):
+    kb = panel(ctx, many)
+    if has_pos:
+        kb["inline_keyboard"].insert(1, [{"text": "🎯 TP/SL", "callback_data": _cb(ctx, "tpsl")},
+                                         {"text": "✖️ Close", "callback_data": _cb(ctx, "close")}])
+    return kb
+
+
+def _pos(ctx):
+    p = web.snapshot(ctx).get("pos", {})
+    if not p.get("amt"):
+        raise ValueError("열린 포지션이 없어요.")
+    return p
+
+
+def draft(chat, ctx):
+    return DRAFT.setdefault((chat, ctx.uid), {"tp": None, "tq": 1.0, "sl": None, "sq": 1.0, "tpx": None, "slx": None})
+
+
+def draft_prices(d, p):
+    """선택한 %(현재가 대비) 또는 직접 입력한 가격 → (tp, sl)"""
+    side, mark = (1 if p["amt"] > 0 else -1), p["mark"]
+    tp = d["tpx"] or (mark * (1 + side * d["tp"] / 100) if d["tp"] else None)
+    sl = d["slx"] or (mark * (1 - side * d["sl"] / 100) if d["sl"] else None)
+    return tp, sl
+
+
+def text_tpsl(ctx, chat):
+    p, d = _pos(ctx), draft(chat, ctx)
+    cur = trade.current_tpsl(ctx)
+    tp, sl = draft_prices(d, p)
+    amt = abs(p["amt"])
+    how = lambda x, pct: "직접 입력" if x else f"현재가 {'+' if pct > 0 else ''}{pct:g}%"
+    side = 1 if p["amt"] > 0 else -1
+    line = lambda name, px, x, pct, q: (f"{name}  없음" if not px else
+                                        f"{name}  {px:,.1f}  ({how(x, pct)})  ·  수량 {_pct(q)} ({amt * q:.4g} BTC)")
+    return "\n".join([
+        "🎯 TP/SL 설정", "",
+        f"{'🟢 Long' if side > 0 else '🔴 Short'}  {amt} BTC  ·  진입가 {p['entry']:,.1f}  ·  현재가 {p['mark']:,.1f}",
+        f"지금 걸린 것  TP {_px(cur.get('tp'))}  ·  SL {_px(cur.get('sl'))}", "",
+        "✏️ 고르는 중",
+        line("익절 TP", tp, d["tpx"], side * (d["tp"] or 0), d["tq"]),
+        line("손절 SL", sl, d["slx"], -side * (d["sl"] or 0), d["sq"]), "",
+        "아래에서 % 와 수량을 고른 뒤 [✅ 적용]을 누르세요.",
+        "가격 직접 입력: /tp 45000 · /sl 50000",
+        "적용하면 기존 TP/SL 은 지우고 새로 걸어요. (이 포지션에만, 다음 진입엔 적용 안 됨)"])
+
+
+def tpsl_kb(ctx, chat):
+    d = draft(chat, ctx)
+    c = lambda x: _cb(ctx, x)
+    on = lambda ok, t: ("✅" if ok else "") + t
+    return {"inline_keyboard": [
+        [{"text": "── 🎯 익절 TP (현재가 대비) ──", "callback_data": c("noop")}],
+        [{"text": on(not d["tp"] and not d["tpx"], "없음"), "callback_data": c("tp:0")}]
+        + [{"text": on(d["tp"] == v and not d["tpx"], f"{v}%"), "callback_data": c(f"tp:{v}")} for v in TP_PCTS],
+        [{"text": on(d["tq"] == r, "수량 " + _pct(r)), "callback_data": c(f"tq:{r}")} for r in RATIOS],
+        [{"text": "── 🛑 손절 SL (현재가 대비) ──", "callback_data": c("noop")}],
+        [{"text": on(not d["sl"] and not d["slx"], "없음"), "callback_data": c("sp:0")}]
+        + [{"text": on(d["sl"] == v and not d["slx"], f"{v}%"), "callback_data": c(f"sp:{v}")} for v in SL_PCTS],
+        [{"text": on(d["sq"] == r, "수량 " + _pct(r)), "callback_data": c(f"sq:{r}")} for r in RATIOS],
+        [{"text": "✅ 적용", "callback_data": c("ta")}, {"text": "🗑 TP/SL 전부 해제", "callback_data": c("tx")}],
+        [{"text": "← 포지션", "callback_data": c("position")}],
+    ]}
+
+
+def apply_tpsl(ctx, chat, clear=False):
+    p, d = _pos(ctx), draft(chat, ctx)
+    tp, sl = (None, None) if clear else draft_prices(d, p)
+    if not clear and not tp and not sl:
+        raise ValueError("TP 나 SL 을 하나 이상 골라 주세요. (모두 지우려면 [🗑 전부 해제])")
+    placed = trade.set_tpsl_each(ctx, tp, d["tq"], sl, d["sq"])
+    DRAFT.pop((chat, ctx.uid), None)
+    ctx.acct_at = 0
+    bot.log(f"[{ctx.uid}] TP/SL(텔레그램) " + (" · ".join(f"{k} {px} x{q}" for k, px, q in placed) or "해제"))
+    if not placed:
+        return "🗑 TP/SL 을 전부 해제했어요."
+    return "✅ TP/SL 설정 완료\n\n" + "\n".join(
+        f"{'🎯 익절 TP' if k.startswith('TAKE') else '🛑 손절 SL'}  {px:,.1f}  ·  {q:g} BTC" for k, px, q in placed)
+
+
+def text_close(ctx):
+    p = _pos(ctx)
+    return (f"✖️ Close (시장가 청산)\n\n{'🟢 Long' if p['amt'] > 0 else '🔴 Short'}  {abs(p['amt'])} BTC  ·  현재가 {p['mark']:,.1f}\n"
+            f"미실현  {p['upnl']:+,.2f} USDT\n\n몇 % 를 닫을까요? (누르면 한 번 더 물어봐요)")
+
+
+def close_kb(ctx):
+    c = lambda x: _cb(ctx, x)
+    return {"inline_keyboard": [[{"text": _pct(r), "callback_data": c(f"cl:{r}")} for r in RATIOS],
+                                [{"text": "← 포지션", "callback_data": c("position")}]]}
+
+
+def text_close_confirm(ctx, r):
+    p = _pos(ctx)
+    q, pnl = abs(p["amt"]) * r, p["upnl"] * r
+    out = (f"⚠️ 정말 청산할까요?\n\n{'🟢 Long' if p['amt'] > 0 else '🔴 Short'}  {abs(p['amt'])} BTC 중 {_pct(r)} (약 {q:.4g} BTC)\n"
+           f"시장가로 바로 체결돼요. 현재가 {p['mark']:,.1f}\n"
+           f"예상 손익  {'익절' if pnl >= 0 else '손절'} {pnl:+,.2f} USDT (수수료 제외)")
+    if r >= 0.999:
+        out += ("\n\n전량 청산이라 걸려 있는 TP/SL 도 같이 취소돼요.\n"
+                "자동매매가 켜져 있으면 다음 09:00 판단 때 신호대로 다시 진입해요. 다시 들어가지 않으려면 [청산 + 자동매매 중지]를 누르세요.")
+    return out
+
+
+def close_confirm_kb(ctx, r):
+    c = lambda x: _cb(ctx, x)
+    rows = [[{"text": f"✅ 네, {_pct(r)} 청산", "callback_data": c(f"cy:{r}")}]]
+    if r >= 0.999 and not ctx.st.get("paused"):
+        rows.append([{"text": "✅ 청산 + 자동매매 중지", "callback_data": c(f"cz:{r}")}])
+    rows.append([{"text": "❌ 취소", "callback_data": c("position")}])
+    return {"inline_keyboard": rows}
+
+
+def do_close(ctx, r, stop):
+    res = trade.close_position(ctx, r)
+    ctx.acct_at = 0
+    if stop:
+        web.pause(ctx, True, "텔레그램")
+    bot.log(f"[{ctx.uid}] 수동 Close(텔레그램) {r} · {res}")
+    return (f"✅ {'Close all' if res['all'] else 'Close'} 체결\n\n{res['side']} {res['qty']:g} BTC @ {res['price']:,.1f}"
+            + ("\n⏸ 자동매매도 멈췄어요. 다시 하려면 [▶️ 퀀트 트레이딩 시작]." if stop else ""))
 
 
 def text_settings(ctx):
@@ -402,6 +547,10 @@ def loop(store):
             time.sleep(10)
 
 
+def _err(e):
+    return str(e).removeprefix("HTTP Error ")
+
+
 def handle(store, u):
     cq = u.get("callback_query")
     msg = (cq or {}).get("message") or u.get("message") or {}
@@ -463,6 +612,38 @@ def handle(store, u):
                 sendc(f"실패: {e}")
             edit(text_brief(ctx), brief_kb(ctx))
             return
+        if data == "noop":
+            return
+        if data[:3] in ("tp:", "tq:", "sp:", "sq:") or data in ("ta", "tx"):  # TP/SL 화면
+            d = draft(chat, ctx)
+            k, _, v = data.partition(":")
+            try:
+                if k in ("tp", "sp"):
+                    d["tp" if k == "tp" else "sl"] = float(v) or None
+                    d["tpx" if k == "tp" else "slx"] = None
+                elif k in ("tq", "sq"):
+                    d[k] = float(v)
+                else:
+                    edit(apply_tpsl(ctx, chat, clear=k == "tx"), pos_kb(ctx, many, True))
+                    return
+                try:
+                    edit(text_tpsl(ctx, chat), tpsl_kb(ctx, chat))
+                except urllib.error.HTTPError as e:
+                    if e.code != 400:  # 400 = 같은 버튼 다시 눌러 내용이 그대로
+                        raise
+            except Exception as e:
+                sendc(f"⚠️ 실패: {_err(e)}", pos_kb(ctx, many, True))
+            return
+        if data[:3] in ("cl:", "cy:", "cz:"):  # Close: 비율 → 확인 → 체결
+            r = float(data[3:])
+            try:
+                if data.startswith("cl:"):
+                    edit(text_close_confirm(ctx, r), close_confirm_kb(ctx, r))
+                else:
+                    edit(do_close(ctx, r, data.startswith("cz:")), panel(ctx, many))
+            except Exception as e:
+                sendc(f"⚠️ 실패: {_err(e)}", panel(ctx, many))
+            return
         if ":" in data:  # 설정 버튼
             k, v = data.split(":", 1)
             try:
@@ -494,7 +675,19 @@ def handle(store, u):
         elif cmd == "/signal":
             send(text_signal(ctx), panel(ctx, many))
         elif cmd == "/position":
-            sendc(text_position(ctx), panel(ctx, many))
+            t = text_position(ctx)
+            sendc(t, pos_kb(ctx, many, "포지션 없음" not in t and "조회 실패" not in t))
+        elif cmd == "/tpsl":
+            DRAFT.pop((chat, ctx.uid), None)
+            sendc(text_tpsl(ctx, chat), tpsl_kb(ctx, chat))
+        elif cmd in ("/tp", "/sl") and args:
+            v = float(args[0].replace(",", ""))
+            d = draft(chat, ctx)
+            d["tpx" if cmd == "/tp" else "slx"] = v or None
+            d["tp" if cmd == "/tp" else "sl"] = None
+            sendc(text_tpsl(ctx, chat), tpsl_kb(ctx, chat))
+        elif cmd == "/close":
+            sendc(text_close(ctx), close_kb(ctx))
         elif cmd == "/settings":
             sendc(text_settings(ctx), settings_kb(ctx))
         elif cmd == "/brief" and args:

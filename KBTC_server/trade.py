@@ -265,6 +265,46 @@ def set_tpsl_price(ctx, tp_price, sl_price, auto=True, ratio=1.0):
     return placed
 
 
+def set_tpsl_each(ctx, tp_price, tp_ratio, sl_price, sl_ratio):
+    """텔레그램용: TP·SL 을 각각 다른 수량 비율로. 지금 포지션에만 걸고 다음 진입용 % 설정은 건드리지 않는다.
+    둘 다 없으면 기존 TP/SL 해제. → [(kind, px, qty)]"""
+    ex = ctx.ex
+    ex.sync()
+    pos = ex.pos_info()
+    amt = D(pos["positionAmt"])
+    if not amt:
+        raise ValueError("열린 포지션이 없어요.")
+    side, mark = (1 if amt > 0 else -1), D(pos["markPrice"])
+    tick = ex.tick()
+    rnd = lambda p: (D(str(p)) / tick).quantize(D(1)) * tick if p else None
+    tp, sl = rnd(tp_price), rnd(sl_price)
+    if tp and (tp - mark) * side <= 0:
+        raise ValueError(f"TP 는 현재가 {mark:,.1f} 보다 {'위' if side > 0 else '아래'}여야 해요.")
+    if sl and (mark - sl) * side <= 0:
+        raise ValueError(f"SL 은 현재가 {mark:,.1f} 보다 {'아래' if side > 0 else '위'}여야 해요.")
+    step = D(ex.filters()["MARKET_LOT_SIZE"]["stepSize"])
+
+    def part(ratio):  # None = 전량(포지션 닫기)
+        if float(ratio) >= 0.999:
+            return None
+        q = (abs(amt) * D(str(ratio)) // step) * step
+        if q <= 0:
+            raise ValueError("수량이 최소 주문 단위보다 작아요.")
+        return q
+    tq, sq = part(tp_ratio) if tp else None, part(sl_ratio) if sl else None
+    ex.cancel_algos()
+    placed = []
+    if tp and sl and tq == sq:  # 같은 수량이면 한 번에 (OKX 는 전량 TP/SL 을 한 주문으로만 받음)
+        placed = [(k, p, tq) for k, p in ex.place_tpsl_px(side, tp, sl, tq)]
+    else:
+        if tp:
+            placed += [(k, p, tq) for k, p in ex.place_tpsl_px(side, tp, None, tq)]
+        if sl:
+            placed += [(k, p, sq) for k, p in ex.place_tpsl_px(side, None, sl, sq)]
+    invalidate(ctx)
+    return [(k, float(p), float(q if q is not None else abs(amt))) for k, p, q in placed]
+
+
 def set_tpsl(ctx, tp_pct, sl_pct, apply_now=True):
     """비율 저장(다음 진입부터 자동) + 지금 포지션에도 바로 적용."""
     for v in (tp_pct, sl_pct):
