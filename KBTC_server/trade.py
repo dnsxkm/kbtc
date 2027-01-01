@@ -78,7 +78,8 @@ def orders(ctx, limit=50):
 
 
 # ───────────────────────── 포지션 기록 ─────────────────────────
-def positions(ctx):
+def _walk(ctx):
+    """체결을 따라가며 (끝난 포지션들, 아직 열린 포지션 또는 None)"""
     def f():
         lev = ctx.cfg["leverage"]
         out, cur = [], None
@@ -109,8 +110,21 @@ def positions(ctx):
                     cur = dict(side=1 if new_net > 0 else -1, open=t["time"], qty=abs(new_net), cost=abs(new_net) * px,
                                exit_qty=D(0), exit_val=D(0), pnl=D(0), fee=D(0))
             net = new_net
-        return list(reversed(out))
+        return list(reversed(out)), cur
     return _cached(ctx, "positions", 60, f)
+
+
+def positions(ctx):
+    return _walk(ctx)[0]
+
+
+def holding(ctx):
+    """보유 중 포지션의 진입 시각 후보 [{side, open(ms)}]. 체결 기록(90일)이 먼저, 더 오래 들고 있으면 봇이 저장한 진입 시각."""
+    cur, e = _walk(ctx)[1], ctx.st.get("last_entry")
+    out = [dict(side=cur["side"], open=cur["open"])] if cur else []
+    if e:
+        out.append(dict(side=e["target"], open=int(e["at"] * 1000)))
+    return out
 
 
 # ───────────────────────── 월 PNL 캘린더 · 계좌 그래프 ─────────────────────────

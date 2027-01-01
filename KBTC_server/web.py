@@ -376,7 +376,7 @@ def make_handler(store):
                 if not ctx:
                     return self.send(401, {"error": "login"})
                 kind = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("kind", ["orders"])[0]
-                fn = {"orders": trade.orders, "positions": trade.positions, "calendar": trade.calendar, "equity": trade.equity,
+                fn = {"orders": trade.orders, "positions": trade.positions, "holding": trade.holding, "calendar": trade.calendar, "equity": trade.equity,
                       "realized": trade.realized_now, "funding": trade.funding, "snaps": trade.snaps}.get(kind)
                 if not fn:
                     return self.send(404, {"error": "kind"})
@@ -404,7 +404,7 @@ def make_handler(store):
             if path == "/healthz":
                 return self.send(200, {"ok": True, "users": len(store.all())})
             files = {"/": ("index.html", "text/html; charset=utf-8"), "/manifest.json": ("manifest.json", "application/manifest+json"),
-                     "/logo.png": ("logo.png", "image/png"), "/icon.png": ("icon.png", "image/png"),
+                     "/logo.png": ("logo.png", "image/png"), "/logo-light.png": ("logo-light.png", "image/png"), "/icon.png": ("icon.png", "image/png"),
                      "/backtest.json": ("backtest_btc_w30.json", "application/json; charset=utf-8"), "/backtest.png": ("backtest.png", "image/png"),
                      "/trades": ("trades.html", "text/html; charset=utf-8"), "/backtest": ("trades.html", "text/html; charset=utf-8"), "/og.png": ("og.png", "image/png")}
             if path in files:
