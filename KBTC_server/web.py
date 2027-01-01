@@ -407,6 +407,7 @@ def make_handler(store):
                      "/logo.png": ("logo.png", "image/png"), "/logo-light.png": ("logo-light.png", "image/png"), "/icon.png": ("icon.png", "image/png"),
                      "/backtest.json": ("backtest_btc_w30.json", "application/json; charset=utf-8"), "/backtest.png": ("backtest.png", "image/png"),
                      "/trades": ("trades.html", "text/html; charset=utf-8"), "/backtest": ("trades.html", "text/html; charset=utf-8"), "/og.png": ("og.png", "image/png")}
+            files.update({f"/card-{k}.jpg": (f"card-{k}.jpg", "image/jpeg") for k in ("gate", "palace", "seoul")})
             if path in files:
                 name, ctype = files[path]
                 with open(os.path.join(STATIC, name), "rb") as f:

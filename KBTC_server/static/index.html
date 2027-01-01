@@ -573,6 +573,7 @@ applyTheme(); SYS.addEventListener("change", applyTheme);
 <div class="sheet" id="cardSheet"><div class="box">
   <h2>Share PnL<button class="x" data-close>✕</button></h2>
   <img id="cardPrev" alt="PNL 카드" style="width:72%;display:block;margin:6px auto 12px;border-radius:10px;border:1px solid var(--line)">
+  <div class="tabs" id="cardBg"><button data-b="gate">광화문</button><button data-b="palace">경회루</button><button data-b="seoul">서울 야경</button></div>
   <div class="tabs" id="cardMode"><button data-m="roi">PnL %</button><button data-m="pnl">Total PnL</button><button data-m="both">PnL $ + %</button></div>
   <button class="pill green" id="cardSave">저장 · 공유</button>
 </div></div>
@@ -1415,8 +1416,14 @@ function drawEquity(){
 document.querySelectorAll("#eqPer button").forEach(b => b.onclick = e => { e.stopPropagation(); EQP = b.dataset.p; try { localStorage.setItem("kbtc_eqp", EQP); } catch(_){} drawEquity(); });
 
 // ───── PNL 카드 이미지 ─────
-const ICON = new Image(); ICON.src = "/icon.png";
-let CARD = null, CARD_MODE = "both";
+const pic = src => { const i = new Image(); i.src = src; return i; };
+const LOGO = {dark: pic("/logo.png"), light: pic("/logo-light.png")};
+const BGS = {};   // 카드를 처음 열 때 받는다
+let CARD = null, CARD_MODE = "both", CARD_BG = "gate";
+try { CARD_BG = localStorage.getItem("kbtc_cardbg") || "gate"; } catch(e){}
+function loadBGs(){ ["gate", "palace", "seoul"].forEach(k => BGS[k] = BGS[k] || pic(`/card-${k}.jpg`)); }
+const paintBG = () => document.querySelectorAll("#cardBg button").forEach(b => b.classList.toggle("on", b.dataset.b === CARD_BG));
+document.querySelectorAll("#cardBg button").forEach(b => b.onclick = () => { CARD_BG = b.dataset.b; try { localStorage.setItem("kbtc_cardbg", CARD_BG); } catch(e){} paintBG(); drawCard(); });
 try { CARD_MODE = localStorage.getItem("kbtc_card") || "both"; } catch(e){}
 $("shareCur").onclick = () => {
   const p = S && S.pos; if (!p || !p.amt) return toast("열린 포지션이 없어요");
@@ -1425,14 +1432,15 @@ $("shareCur").onclick = () => {
 };
 function pnlCard(o){ openCard(Object.assign({}, o, {lastLabel: "Close price"})); }
 async function openCard(o){
-  CARD = o; $("cardSheet").classList.add("open");
+  CARD = o; $("cardSheet").classList.add("open"); loadBGs(); paintBG();
   document.querySelectorAll("#cardMode button").forEach(b => b.classList.toggle("on", b.dataset.m === CARD_MODE));
   await drawCard();
 }
 document.querySelectorAll("#cardMode button").forEach(b => b.onclick = () => { CARD_MODE = b.dataset.m; try { localStorage.setItem("kbtc_card", CARD_MODE); } catch(e){}
   document.querySelectorAll("#cardMode button").forEach(x => x.classList.toggle("on", x === b)); drawCard(); });
 async function drawCard(){
-  const c = await renderCard(CARD, CARD_MODE); $("cardPrev").src = c.toDataURL("image/png"); $("cardPrev")._c = c;
+  const k = CARD_BG + CARD_MODE, c = await renderCard(CARD, CARD_MODE); if (k !== CARD_BG + CARD_MODE) return;   // 그 사이 다른 걸 골랐으면 버린다
+  $("cardPrev").src = c.toDataURL("image/png"); $("cardPrev")._c = c;
 }
 $("cardSave").onclick = async () => {
   const c = $("cardPrev")._c; if (!c) return;
@@ -1447,64 +1455,42 @@ function loadQR(){
   return QRLIB = new Promise(res => { const sc = document.createElement("script");
     sc.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"; sc.onload = () => res(window.qrcode); sc.onerror = () => res(null); document.head.appendChild(sc); });
 }
-async function renderCard(o, mode){
-  const W = 1080, H = 1660, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
-  const up = o.roi >= 0, NEON = up ? "#39ff9c" : "#ff3d9a", NEON2 = up ? "#1fd97a" : "#ff6fb5";
-  const F = (w, sz) => `${w} ${sz}px -apple-system, "SF Pro Display", "Apple SD Gothic Neo", sans-serif`;
-  x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
-  // 상단: 로고 + 시각
-  try { await ICON.decode(); x.save(); x.beginPath(); x.arc(110, 108, 38, 0, Math.PI * 2); x.clip(); x.drawImage(ICON, 72, 70, 76, 76); x.restore(); } catch(e){}
-  x.fillStyle = "#fff"; x.font = F(900, 46); x.fillText("K₿TC", 162, 124);
-  const d = new Date(o.time), z = n => String(n).padStart(2, "0");
-  x.fillStyle = "#8b8f98"; x.font = F(500, 26); x.textAlign = "right";
-  x.fillText(`${z(d.getMonth() + 1)}/${z(d.getDate())}/${d.getFullYear()}, ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())} (UTC+9)`, W - 72, 118); x.textAlign = "left";
-  // 아트워크: 엠블럼 + 네온 링 + 심전도 라인
-  const cx = 690, cy = 470, R = 220;
-  const halo = x.createRadialGradient(cx, cy, 40, cx, cy, 420); halo.addColorStop(0, up ? "rgba(57,255,156,.20)" : "rgba(255,61,154,.20)"); halo.addColorStop(1, "rgba(0,0,0,0)");
-  x.fillStyle = halo; x.fillRect(0, 150, W, 700);
-  const ring = (back) => { x.save(); x.translate(cx, cy); x.rotate(-0.18); x.beginPath();
-    x.ellipse(0, 0, R + 120, 70, 0, back ? Math.PI : 0, back ? Math.PI * 2 : Math.PI);
-    x.strokeStyle = NEON; x.lineWidth = 12; x.shadowColor = NEON; x.shadowBlur = 40; x.stroke(); x.shadowBlur = 0; x.lineWidth = 4; x.strokeStyle = "#fff"; x.globalAlpha = .7; x.stroke(); x.restore(); };
-  ring(true);
-  try { x.save(); x.shadowColor = "rgba(255,255,255,.18)"; x.shadowBlur = 60; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.clip();
-    x.drawImage(ICON, cx - R, cy - R, R * 2, R * 2); x.restore();
-    const gl = x.createLinearGradient(cx - R, cy - R, cx + R, cy + R); gl.addColorStop(0, "rgba(255,255,255,.22)"); gl.addColorStop(.45, "rgba(255,255,255,0)"); gl.addColorStop(1, "rgba(0,0,0,.35)");
-    x.fillStyle = gl; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.fill(); } catch(e){}
-  ring(false);
-  // 심전도(수익 = 위로, 손실 = 아래로)
-  const pts = up ? [[380, 560], [470, 560], [520, 600], [580, 380], [640, 640], [700, 470], [760, 470], [830, 300]] :
-                   [[380, 440], [470, 440], [520, 400], [580, 620], [640, 360], [700, 520], [760, 520], [830, 690]];
-  x.save(); x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b));
-  x.strokeStyle = NEON; x.lineWidth = 10; x.lineJoin = "round"; x.shadowColor = NEON; x.shadowBlur = 36; x.stroke();
-  x.shadowBlur = 0; x.strokeStyle = "#fff"; x.lineWidth = 3.5; x.stroke();
-  const [ex, ey] = pts[pts.length - 1]; x.beginPath(); x.arc(ex, ey, 13, 0, Math.PI * 2); x.fillStyle = "#fff"; x.shadowColor = NEON; x.shadowBlur = 30; x.fill(); x.restore();
-  for (const [sx, sy, sz] of [[300, 260, 16], [960, 650, 12], [520, 760, 10], [920, 230, 9]]) {
-    x.save(); x.translate(sx, sy); x.rotate(Math.PI / 4); x.fillStyle = "#cfd3da"; x.globalAlpha = .55; x.fillRect(-sz / 2, -sz / 2, sz, sz); x.restore(); }
-  // 종목
-  x.fillStyle = "#fff"; x.font = F(600, 58); x.fillText("BTCUSDT Perpetual", 72, 930);
-  x.fillStyle = "#8b8f98"; x.font = F(500, 34); x.fillText(`${o.side > 0 ? "Long" : "Short"} · ${o.lev}x · Cross${o.tag === "OPEN" ? "" : " · Closed"}`, 72, 985);
-  // 수익
-  const pnlTxt = `${o.pnl >= 0 ? "+" : "-"}$${Math.abs(o.pnl).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-  const roiTxt = `${o.roi >= 0 ? "+" : ""}${o.roi.toFixed(2)}%`;
-  x.fillStyle = NEON2; x.shadowColor = NEON; x.shadowBlur = 0;
-  let y = 1135;
-  if (mode === "pnl") { x.font = F(800, 132); x.fillText(pnlTxt, 66, y); }
-  else { x.font = F(800, 150); x.fillText(roiTxt, 64, y); if (mode === "both") { x.font = F(600, 48); x.fillText(pnlTxt, 72, y + 72); } }
+async function renderCard(o, mode){   // 앱과 같은 색(라이트/다크 따라감) · 카드 · 모서리
+  const W = 1080, H = 1660, M = 72, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+  const st = getComputedStyle(document.documentElement), C = k => st.getPropertyValue("--" + k).trim(), col = C(o.roi >= 0 ? "up" : "down");
+  const font = (w, sz) => `${w} ${sz}px -apple-system, "SF Pro Display", "Apple SD Gothic Neo", sans-serif`;
+  const text = (t, tx, ty, w, sz, color, align = "left") => { x.font = font(w, sz); x.fillStyle = color; x.textAlign = align; x.fillText(t, tx, ty); return x.measureText(t).width; };
+  const box = (bx, by, w, hh, r, color) => { x.fillStyle = color; x.beginPath(); x.roundRect(bx, by, w, hh, r); x.fill(); };
+  const usd = (v, d) => "$" + fmt(Math.abs(v), d), z = pad2, d = new Date(o.time), logo = LOGO[document.documentElement.dataset.theme] || LOGO.dark;
+  box(0, 0, W, H, 0, C("bg"));
+  // 배경 사진: 위는 로고가 읽히게, 아래는 배경색으로 이어지게
+  try { const im = BGS[CARD_BG]; await im.decode(); const y = Math.max(0, 880 - im.naturalHeight), ih = Math.min(960, y + im.naturalHeight), bg = C("bg"); x.drawImage(im, 0, y);   // 낮은 사진은 내려서 글자와 붙인다
+    [[y, y + 260, y ? 1 : .92, 0], [ih * .66, ih, 0, 1]].forEach(([y0, y1, a0, a1]) => { const g = x.createLinearGradient(0, y0, 0, y1), hex = a => bg + Math.round(a * 255).toString(16).padStart(2, "0");
+      g.addColorStop(0, hex(a0)); g.addColorStop(1, hex(a1)); x.fillStyle = g; x.fillRect(0, y0, W, y1 - y0); });
+    box(0, ih, W, H - ih, 0, bg); } catch(e){}
+  try { await logo.decode(); x.drawImage(logo, M, 70, 401, 54); } catch(e){ text("KOREA BITCOIN", M, 112, 800, 42, C("ink")); }
+  text(`${d.getFullYear()}.${z(d.getMonth() + 1)}.${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`, W - M, 106, 600, 28, C("ink"), "right");
+  // 종목 · 방향
+  const tw = text("BTCUSDT", M, 930, 700, 60, C("ink"));
+  text("Perp", M + tw + 20, 930, 600, 34, C("gold"));
+  let bx = M; const side = C(o.side > 0 ? "up" : "down");
+  [[o.side > 0 ? "Long" : "Short", side], [o.lev + "x", C("ink")], ["Cross", C("ink")], ...(o.tag === "OPEN" ? [] : [["Closed", C("muted")]])].forEach(([t, color]) => {
+    x.font = font(600, 32); const w = x.measureText(t).width + 36; box(bx, 962, w, 56, 14, C("fill"));
+    if (color === side) { x.globalAlpha = .16; box(bx, 962, w, 56, 14, side); x.globalAlpha = 1; }
+    text(t, bx + 18, 1001, 600, 32, color); bx += w + 12; });
+  // 수익: 길면 폭에 맞게 줄인다
+  const pnl = (o.pnl >= 0 ? "+" : "-") + usd(o.pnl, 2), roi = (o.roi >= 0 ? "+" : "") + fmt(o.roi, 2) + "%", big = mode === "pnl" ? pnl : roi;
+  x.font = font(800, 168); text(big, M - 6, 1185, 800, Math.min(168, Math.floor(168 * (W - M * 2) / x.measureText(big).width)), col);
+  if (mode === "both") text(pnl, M, 1258, 700, 52, col);
   // 가격
-  const py = mode === "both" ? 1300 : 1250;
-  x.fillStyle = "#8b8f98"; x.font = F(500, 34); x.fillText("Entry price", 72, py); x.fillText(o.lastLabel, 560, py);
-  x.fillStyle = "#fff"; x.font = F(600, 42);
-  x.fillText("$" + o.entry.toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1}), 72, py + 56);
-  x.fillText("$" + o.last.toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1}), 560, py + 56);
+  box(M, 1300, W - M * 2, 148, 28, C("panel"));
+  [["Entry price", o.entry, M + 36], [o.lastLabel, o.last, W / 2 + 20]].forEach(([t, v, px]) => { text(t, px, 1356, 500, 30, C("muted")); text(usd(v, 1), px, 1412, 700, 44, C("ink")); });
   // 하단
-  x.strokeStyle = "#26282e"; x.lineWidth = 2; x.beginPath(); x.moveTo(0, 1430); x.lineTo(W, 1430); x.stroke();
-  try { x.save(); x.beginPath(); x.arc(126, 1545, 54, 0, Math.PI * 2); x.clip(); x.drawImage(ICON, 72, 1491, 108, 108); x.restore(); } catch(e){}
-  x.fillStyle = "#fff"; x.font = F(500, 38); x.fillText("KOREA BITCOIN", 208, 1530);
-  x.font = F(700, 34); x.fillText("Lv.1 50일선 퀀트 트레이딩", 208, 1580);
+  text("KOREA BITCOIN", M, 1552, 700, 38, C("ink")); text("Quant Trading", M, 1600, 500, 32, C("muted"));
   const q = await loadQR();
-  if (q) { const qr = q(0, "M"); qr.addData(location.origin); qr.make(); const n = qr.getModuleCount(), sz = 150, cell = sz / n, qx = W - 72 - sz - 16, qy = 1470;
-    x.fillStyle = "#fff"; x.beginPath(); x.roundRect(qx - 12, qy - 12, sz + 24, sz + 24, 14); x.fill(); x.fillStyle = "#000";
-    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) x.fillRect(qx + k * cell, qy + r * cell, Math.ceil(cell), Math.ceil(cell)); }
+  if (q) { const qr = q(0, "M"); qr.addData(location.origin); qr.make(); const n = qr.getModuleCount(), cell = Math.floor(132 / n), sz = cell * n, qx = W - M - sz - 12, qy = 1492;
+    box(qx - 12, qy - 12, sz + 24, sz + 24, 14, "#fff"); x.fillStyle = "#000";
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) x.fillRect(qx + k * cell, qy + r * cell, cell, cell); }
   return c;
 }
 
